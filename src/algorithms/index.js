@@ -329,9 +329,9 @@ export const ALGORITHMS = [
   },
   {
     id: 'neuromod',
-    name: 'Opponent DA / 5-HT Search',
-    shortName: 'DA / 5-HT',
-    category: 'Hybrid',
+    name: 'DA / 5-HT Balanced (Lab)',
+    shortName: 'DA / 5-HT Balanced',
+    category: 'DA / 5-HT',
     aimaSection: 'Neuro-Exp',
     formula: 'G(n) = w_g(5HT)·g + w_h(DA)·h - epi·InfoGain',
     frontierType: 'Closed-Loop Frontier',
@@ -345,11 +345,104 @@ export const ALGORITHMS = [
     memoryModel: 'graph',
     signatureTerrain: 'mire-and-road',
     summary:
-      'Closed-loop opponent neuromodulator search: smooth progress raises Dopamine (vigor/exploitation); cost shocks and wall stalls spike Serotonin (patience/braking) plus Active Inference fog-clearing.',
+      'Closed-loop opponent neuromodulator search using current DA / 5-HT Lab baselines (defaults: DA 0.65, 5-HT 0.45, epistemic 0.30).',
     watchFor:
       'Watch DA and 5-HT spike in opposite directions the moment the scout touches a swamp or concave wall, switching gears with no fixed budget.',
     run(grid, opts) {
       return runNeuromodSearch(grid, opts);
+    },
+  },
+  {
+    id: 'neuromod-epistemic',
+    name: 'DA / 5-HT Active Inference',
+    shortName: 'DA/5-HT Epistemic',
+    category: 'DA / 5-HT',
+    aimaSection: 'Neuro-Exp',
+    formula: 'G(n) = Pragmatic(g,h) - 0.80·InfoGain(fog)',
+    frontierType: 'Epistemic Closed-Loop',
+    timeComplexity: 'Directed fog-clearing',
+    spaceComplexity: 'Compact on open/weighted maps',
+    complete: 'Yes',
+    optimal: 'Near-optimal',
+    usesHeuristic: true,
+    supportsLoopGuard: false,
+    isNeuromod: true,
+    memoryModel: 'graph',
+    signatureTerrain: 'mire-and-road',
+    summary:
+      'Balanced opponent DA / 5-HT paired with strong Active Inference epistemic fog-clearing (0.80) that pulls the scout toward pitch-black unmapped corridors.',
+    watchFor:
+      'On The Mire & The Road, directed fog-clearing cuts expansions nearly in half compared to standard Balanced DA/5-HT while still dodging the swamp.',
+    run(grid, opts) {
+      return runNeuromodSearch(grid, {
+        ...opts,
+        baselineDA: 0.62,
+        baseline5HT: 0.48,
+        reactivity: 0.90,
+        epistemicWeight: 0.80,
+      });
+    },
+  },
+  {
+    id: 'neuromod-impulsive',
+    name: 'DA / 5-HT Impulsive (Hi DA)',
+    shortName: 'DA/5-HT Impulsive',
+    category: 'DA / 5-HT',
+    aimaSection: 'Neuro-Exp',
+    formula: 'Tonic DA 0.94 / 5-HT 0.08 (weak brake)',
+    frontierType: 'Hyper-Exploitative Frontier',
+    timeComplexity: 'Fast / low expansions',
+    spaceComplexity: 'Low RAM',
+    complete: 'Yes',
+    optimal: 'No (cost traps)',
+    usesHeuristic: true,
+    supportsLoopGuard: false,
+    isNeuromod: true,
+    memoryModel: 'graph',
+    signatureTerrain: 'mire-and-road',
+    summary:
+      'High tonic dopamine with blunted serotonergic braking: sprints relentlessly toward the Citadel and under-reacts to swamp or concave-wall shocks.',
+    watchFor:
+      'Compare against Balanced or Epistemic in Race Mode: similar speed, significantly worse path cost across traps.',
+    run(grid, opts) {
+      return runNeuromodSearch(grid, {
+        ...opts,
+        baselineDA: 0.94,
+        baseline5HT: 0.08,
+        reactivity: 0.50,
+        epistemicWeight: 0.0,
+      });
+    },
+  },
+  {
+    id: 'neuromod-cautious',
+    name: 'DA / 5-HT Cautious (Hi 5-HT)',
+    shortName: 'DA/5-HT Cautious',
+    category: 'DA / 5-HT',
+    aimaSection: 'Neuro-Exp',
+    formula: 'Tonic DA 0.12 / 5-HT 0.94 (heavy brake)',
+    frontierType: 'Over-Cautious Frontier',
+    timeComplexity: 'High expansions (UCS-like)',
+    spaceComplexity: 'High RAM',
+    complete: 'Yes',
+    optimal: 'Yes (near-UCS)',
+    usesHeuristic: true,
+    supportsLoopGuard: false,
+    isNeuromod: true,
+    memoryModel: 'graph',
+    signatureTerrain: 'twin-outposts',
+    summary:
+      'High tonic serotonin paired with low dopamine vigor: prioritizes cumulative cost avoidance so heavily that it over-explores even wide-open plains.',
+    watchFor:
+      'On The Twin Outposts, Balanced hits exact optimal cost in 16 expansions while Cautious explores 361 tiles.',
+    run(grid, opts) {
+      return runNeuromodSearch(grid, {
+        ...opts,
+        baselineDA: 0.12,
+        baseline5HT: 0.94,
+        reactivity: 0.50,
+        epistemicWeight: 0.0,
+      });
     },
   },
 ];

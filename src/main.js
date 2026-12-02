@@ -16,7 +16,9 @@ const CLASSIC_MATCHUPS = [
   { label: 'UCS vs Bidirectional', algoA: 'ucs', algoB: 'bidirectional', terrain: 'twin-outposts' },
   { label: 'Cool vs Heat (Horseshoe)', algoA: 'annealed', algoB: 'annealed-heat', terrain: 'horseshoe-bastion', timeBudget: 290 },
   { label: 'DA/5-HT vs A* (Alpine)', algoA: 'neuromod', algoB: 'astar', terrain: 'mountain-pass' },
-  { label: 'DA/5-HT vs Cool (Mire)', algoA: 'neuromod', algoB: 'annealed', terrain: 'mire-and-road', timeBudget: 140 },
+  { label: 'Epistemic vs Impulsive (Mire)', algoA: 'neuromod-epistemic', algoB: 'neuromod-impulsive', terrain: 'mire-and-road' },
+  { label: 'Balanced vs Cautious (Plains)', algoA: 'neuromod', algoB: 'neuromod-cautious', terrain: 'twin-outposts' },
+  { label: 'Impulsive vs Cautious (Horseshoe)', algoA: 'neuromod-impulsive', algoB: 'neuromod-cautious', terrain: 'horseshoe-bastion' },
 ];
 
 const NEURO_PRESETS = [
@@ -415,7 +417,14 @@ function formatTimer(ms) {
 }
 
 function populateControls() {
-  // Explore mode pills (pure AIMA Chapter 3 Uninformed + Informed) & Race dropdowns (all incl. Annealed)
+  const raceGroups = [
+    { label: 'Uninformed (AIMA §3.4)', match: (a) => a.category === 'Uninformed' },
+    { label: 'Informed (AIMA §3.5)', match: (a) => a.category === 'Informed' },
+    { label: 'Annealing (Open-Loop)', match: (a) => a.category === 'Hybrid' },
+    { label: 'DA / 5-HT (Closed-Loop)', match: (a) => a.category === 'DA / 5-HT' },
+  ];
+
+  // Explore mode pills (pure AIMA Chapter 3 Uninformed + Informed)
   for (const algo of ALGORITHMS) {
     if (algo.category === 'Uninformed' || algo.category === 'Informed') {
       const btn = document.createElement('button');
@@ -431,11 +440,21 @@ function populateControls() {
         el.informedPills.appendChild(btn);
       }
     }
+  }
 
-    const optA = new Option(`${algo.shortName} (${algo.category})`, algo.id);
-    const optB = new Option(`${algo.shortName} (${algo.category})`, algo.id);
-    el.raceAlgoA.appendChild(optA);
-    el.raceAlgoB.appendChild(optB);
+  // Grouped Race Mode dropdowns (all 17 algorithms incl. Annealing & all 4 DA / 5-HT phenotypes)
+  for (const grp of raceGroups) {
+    const ogA = document.createElement('optgroup');
+    ogA.label = grp.label;
+    const ogB = document.createElement('optgroup');
+    ogB.label = grp.label;
+    for (const algo of ALGORITHMS) {
+      if (!grp.match(algo)) continue;
+      ogA.appendChild(new Option(algo.name, algo.id));
+      ogB.appendChild(new Option(algo.name, algo.id));
+    }
+    el.raceAlgoA.appendChild(ogA);
+    el.raceAlgoB.appendChild(ogB);
   }
 
   // Race quick matchups
@@ -1308,7 +1327,9 @@ function setMode(nextMode) {
 
   if (
     nextMode === 'single' &&
-    (state.algoA === 'annealed' || state.algoA === 'annealed-heat' || state.algoA === 'neuromod')
+    (state.algoA === 'annealed' ||
+      state.algoA === 'annealed-heat' ||
+      state.algoA.startsWith('neuromod'))
   ) {
     state.algoA = state.savedSingleAlgo || 'astar';
   }

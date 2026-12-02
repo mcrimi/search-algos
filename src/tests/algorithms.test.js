@@ -377,7 +377,15 @@ test('Closed-loop Opponent DA / 5-HT adapts across terrains, responds to shocks,
   const cautPlains = runNeuromodSearch(plains, { baselineDA: 0.12, baseline5HT: 0.94, reactivity: 0.5, epistemicWeight: 0 });
   assert.ok(cautPlains.nodesExpanded > balPlains.nodesExpanded * 5, 'Over-cautious (Lo DA / Hi 5-HT) over-explores open plains');
 
-  // 5. 6x6 phase map produces 36 valid cells
+  // 5. All registered DA/5-HT Race Mode phenotypes solve cleanly and preserve contrasts
+  const epiMire = getAlgorithm('neuromod-epistemic').run(mire, { allowDiagonal: true, heuristic: 'octile' });
+  const impMire = getAlgorithm('neuromod-impulsive').run(mire, { allowDiagonal: true, heuristic: 'octile' });
+  const cautPlainsReg = getAlgorithm('neuromod-cautious').run(plains, { allowDiagonal: true, heuristic: 'octile' });
+  assert.ok(epiMire.found && impMire.found && cautPlainsReg.found);
+  assert.ok(epiMire.pathCost < impMire.pathCost - 8, 'Epistemic beats Impulsive cost decisively on Mire');
+  assert.ok(cautPlainsReg.nodesExpanded > balPlains.nodesExpanded * 5, 'Registered Cautious racer over-explores plains');
+
+  // 6. 6x6 phase map produces 36 valid cells
   const phase = runNeuromodPhaseMap(mire);
   assert.equal(phase.cells.length, 36);
   assert.ok(phase.cells.every((c) => c.found));
