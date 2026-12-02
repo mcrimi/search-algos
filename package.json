@@ -1,0 +1,13 @@
+{
+  "name": "search-algos",
+  "version": "1.0.0",
+  "description": "Fog-of-war visual explorer for AIMA Chapter 3 search algorithms",
+  "type": "module",
+  "private": false,
+  "scripts": {
+    "test": "node --test --test-concurrency=1 src/tests/algorithms.test.js",
+    "serve": "python3 -m http.server 8000"
+  },
+  "author": "Mariano Crimi",
+  "license": "MIT"
+}

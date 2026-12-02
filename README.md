@@ -1,0 +1,74 @@
+# Search Terrain Explorer (AIMA Chapter 3)
+
+Interactive fog-of-war visualization for the search algorithms in Chapter 3 of *Artificial Intelligence: A Modern Approach* (4th edition).
+
+Each algorithm sends a scout across a continuous-looking discrete terrain shrouded in Warcraft / Age of Empires style fog of war. Unexplored space stays black until the explorer reveals it, frontier tiles glow while held in memory, explored tiles fade into shroud, and memory-bounded algorithms visibly forget abandoned corridors as RAM is freed.
+
+## Algorithms Included
+
+### Uninformed Search (AIMA §3.4)
+- **Breadth-First Search (BFS)** - FIFO queue ordered by depth (`The Mire & The Road`)
+- **Uniform-Cost Search (UCS / Dijkstra)** - priority queue ordered by cumulative terrain cost `g(n)` (`The Mire & The Road`)
+- **Depth-First Search (DFS)** - LIFO stack diving down corridors (`The Deep Catacombs`)
+- **Depth-Limited Search (DLS)** - depth-bounded stack with adjustable limit `L` (`The Deep Catacombs`)
+- **Iterative Deepening Search (IDS)** - repeated DLS waves that wipe memory and roll fog back between depths (`The Branching Canyon`)
+- **Bidirectional Search (BIBF)** - dual scouts departing Camp and Citadel simultaneously (`The Twin Outposts`)
+
+### Informed Search (AIMA §3.5)
+- **Greedy Best-First Search** - priority queue ordered by `h(n)` alone (`The Horseshoe Bastion`)
+- **A\* Search** - priority queue ordered by `f(n) = g(n) + h(n)` (`The Alpine Pass`)
+- **Weighted A\*** - adjustable heuristic weight `W` trading optimality for speed (`The Shattered Archipelago`)
+- **IDA\*** - iterative deepening on `f`-cost contours (`The Forking Passes`)
+- **RBFS** - linear-space best-first search that unwinds, forgets, and switches branches when costs overtake the best alternative (`The Forking Passes`)
+
+## Features
+
+- **Fog of War** - smooth radial visibility matching unexplored, explored, forgotten (freed from RAM), and live frontier states. Toggle off anytime (`F`) to inspect the full terrain.
+- **Memory Meter & Sparkline** - live RAM gauge showing Frontier vs. Reached nodes, peak high-water mark, and a timeline sparkline with gold markers on every IDS / IDA\* memory reset.
+- **Timer & Telemetry** - live playback timer, raw algorithm CPU time in milliseconds, node expansion/generation counts, path cost `g(n)` against the exact optimal reference, and hover tile inspection.
+- **Race Mode** - side-by-side comparison of any two algorithms on the exact same terrain with shared-scale Memory Meters and one-click classic AIMA matchups (`BFS vs UCS`, `UCS vs A*`, `Greedy vs A*`, `A* vs IDA*`, `BFS vs IDS`, `UCS vs Bidirectional`).
+- **Terrain Sculptor** - paint Trade Roads (`1.0`), Meadows (`1.5`), Hills (`2.3`), Forests (`3.2`), Swamps (`5.5`), and impassable Cliffs (`∞`), or relocate Camp (`S`) and Citadel (`G`) directly on the map.
+- **Timeline Scrubber & Controls** - play/pause (`Space`), step forward/back (`ArrowRight` / `ArrowLeft`), restart (`R`), scrub anywhere in the search trace, switch between 8-way and 4-way movement, and compare admissible vs. inadmissible heuristics (`Octile`, `Euclidean`, `Manhattan`, `Zero`).
+
+## Run Locally
+
+Zero dependencies and no build step. Serve the repository over any static HTTP server:
+
+```sh
+npm run serve
+```
+
+Then open `http://localhost:8000` in your browser.
+
+## Tests
+
+The algorithm test suite uses Node's built-in test runner sequentially (`--test-concurrency=1`) to verify path validity, exact optimal cost agreement across `UCS`, `Bidirectional`, `A*`, `IDA*`, and `RBFS`, and textbook contrasts across all preset terrains:
+
+```sh
+npm test
+```
+
+## Project Layout
+
+```text
+├── index.html                  # App shell (Explore & Race Mode)
+├── styles.css                  # Cartographer dark theme & telemetry gauges
+├── src/
+│   ├── main.js                 # Playback controller, scrubber, editor, Race Mode
+│   ├── grid.js                 # Biomes, movement rules, heuristics & admissibility
+│   ├── terrains.js             # 8 curated showcase maps + seeded procedural frontier
+│   ├── noise.js                # Seeded PRNG & 2D fractal noise
+│   ├── renderer.js             # High-DPI terrain & soft fog-of-war canvas renderer
+│   ├── sparkline.js            # Memory Meter timeline sparkline
+│   ├── algorithms/
+│   │   ├── index.js            # Algorithm registry & AIMA Ch. 3 metadata
+│   │   ├── priority-queue.js   # Binary min-heap
+│   │   ├── trace.js            # Event recorder & keyframe scrubbing replayer
+│   │   ├── best-first.js       # Unified Best-First engine (BFS, UCS, Greedy, A*, Weighted A*)
+│   │   ├── bidirectional.js    # Bidirectional Best-First Search (BIBF)
+│   │   ├── dfs-dls-ids.js      # DFS, DLS, and IDS
+│   │   └── ida-rbfs.js         # IDA* and RBFS
+│   └── tests/
+│       └── algorithms.test.js  # Sequential algorithm verification suite
+└── package.json
+```

@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AIMA Ch. 3 - Search Explorer</title>
+  <meta name="description" content="Interactive fog-of-war visualization for Artificial Intelligence: A Modern Approach Chapter 3 search algorithms.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Tactical Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="9"/>
+            <polygon points="12,5 15,12 12,19 9,12" fill="currentColor" opacity="0.85"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Search Terrain Explorer</h1>
+          <p class="subtitle">AIMA Chapter 3 - Fog-of-War Lab</p>
+        </div>
+      </div>
+
+      <div class="mode-switch" role="tablist" aria-label="View mode">
+        <button type="button" class="mode-btn is-active" data-mode="single" role="tab" aria-selected="true">Explore</button>
+        <button type="button" class="mode-btn" data-mode="race" role="tab" aria-selected="false">Race Mode</button>
+      </div>
+
+      <div class="view-toggles">
+        <button type="button" id="toggle-fog" class="chip-toggle is-active" aria-pressed="true" title="Toggle Warcraft/AoE fog of war (Shortcut: F)">
+          <span class="dot dot-fog"></span> Fog of War
+        </button>
+        <button type="button" id="toggle-goal-pin" class="chip-toggle" aria-pressed="false" title="Reveal Citadel coordinates through fog on uninformed search">
+          <span class="dot dot-goal"></span> Goal Pin
+        </button>
+        <button type="button" id="toggle-grid" class="chip-toggle" aria-pressed="false" title="Show discrete search tiles over continuous terrain">
+          Grid
+        </button>
+        <label class="inline-select" title="Overlay cost or heuristic heatmap on discovered tiles">
+          <span>Heatmap</span>
+          <select id="heatmap-select" aria-label="Heatmap overlay">
+            <option value="off">Off</option>
+            <option value="g">g(n) cost</option>
+            <option value="h">h(n) heuristic</option>
+            <option value="f">f(n) total</option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <!-- Single-Mode Algorithm Picker Ribbon -->
+    <nav id="algo-ribbon" class="algo-ribbon" aria-label="AIMA Chapter 3 algorithms">
+      <div class="algo-group">
+        <span class="group-label">Uninformed (§3.4)</span>
+        <div class="algo-pills" id="uninformed-pills"></div>
+      </div>
+      <div class="algo-divider" aria-hidden="true"></div>
+      <div class="algo-group">
+        <span class="group-label">Informed (§3.5)</span>
+        <div class="algo-pills" id="informed-pills"></div>
+      </div>
+    </nav>
+
+    <!-- Race-Mode Classic Matchups Ribbon (hidden in single mode) -->
+    <nav id="race-ribbon" class="race-ribbon is-hidden" aria-label="Classic AIMA matchups">
+      <span class="group-label">Quick Matchups</span>
+      <div class="matchup-pills" id="matchup-pills"></div>
+    </nav>
+
+    <!-- Shared Map & Algorithm Controls Bar -->
+    <section class="controls-bar" aria-label="Terrain and search parameters">
+      <div class="control-cluster">
+        <label class="field-inline">
+          <span>Terrain</span>
+          <select id="terrain-select" aria-label="Select terrain preset"></select>
+        </label>
+        <button type="button" id="btn-new-seed" class="btn-subtle is-hidden">New Seed</button>
+        <button type="button" id="btn-reset-map" class="btn-subtle" title="Restore original preset terrain">Reset Map</button>
+        <label class="checkbox-inline" title="Automatically load each algorithm's curated showcase terrain when switching">
+          <input type="checkbox" id="auto-pair-terrain" checked>
+          <span>Pair signature map</span>
+        </label>
+      </div>
+
+      <div class="control-cluster">
+        <div class="segmented-mini" role="group" aria-label="Movement directions">
+          <button type="button" class="seg-btn is-active" data-diag="true">8-Way</button>
+          <button type="button" class="seg-btn" data-diag="false">4-Way</button>
+        </div>
+
+        <label class="field-inline" id="heuristic-wrap">
+          <span>Heuristic</span>
+          <select id="heuristic-select" aria-label="Heuristic function"></select>
+          <span id="admissible-badge" class="pill-badge badge-ok">Admissible</span>
+        </label>
+
+        <label class="field-inline is-hidden" id="weight-wrap">
+          <span>Weight W = <strong id="weight-val">2.5</strong></span>
+          <input type="range" id="weight-slider" min="1.0" max="5.0" step="0.25" value="2.5">
+        </label>
+
+        <label class="field-inline is-hidden" id="depth-wrap">
+          <span>Depth L = <strong id="depth-val">20</strong></span>
+          <input type="range" id="depth-slider" min="3" max="45" step="1" value="20">
+        </label>
+
+        <label class="checkbox-inline is-hidden" id="loopguard-wrap" title="Prevent exponential 2D grid-loop blowup on open terrains; turn off on canyon maps for pure O(bd) tree memory">
+          <input type="checkbox" id="loopguard-checkbox">
+          <span>Loop Guard</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Main Stage: Single Mode OR Race Mode -->
+    <main class="workspace" id="workspace">
+      <!-- Primary Explorer Column (Full left in Single Mode, Left Half in Race Mode) -->
+      <section class="stage-column" id="stage-primary">
+        <div class="race-panel-header is-hidden" id="race-header-a">
+          <span class="race-tag tag-a">Scout A</span>
+          <select id="race-algo-a" aria-label="Left racer algorithm"></select>
+          <span class="race-badge" id="race-status-a">Ready</span>
+        </div>
+
+        <div class="map-frame" id="map-frame-a">
+          <canvas id="canvas-a" aria-label="Primary search terrain map"></canvas>
+          <div class="map-overlay-top">
+            <div class="status-pill" id="status-pill-a" aria-live="polite">Ready</div>
+            <div class="bound-pill is-hidden" id="bound-pill-a"></div>
+          </div>
+          <div class="map-overlay-bottom">
+            <div class="hover-pill is-hidden" id="hover-pill-a"></div>
+          </div>
+        </div>
+
+        <!-- Race-Mode Compact Telemetry for Racer A -->
+        <div class="race-metrics is-hidden" id="race-metrics-a">
+          <div class="race-meter-row">
+            <div class="race-meter-head">
+              <span>Memory (RAM)</span>
+              <span class="mono"><strong id="race-mem-a">0</strong> live / <strong id="race-peak-a">0</strong> peak</span>
+            </div>
+            <div class="meter-track">
+              <div class="meter-fill-reached" id="race-bar-reached-a"></div>
+              <div class="meter-fill-frontier" id="race-bar-frontier-a"></div>
+            </div>
+            <canvas id="race-spark-a" class="sparkline-canvas sparkline-sm"></canvas>
+          </div>
+          <div class="race-stats-grid">
+            <div><span class="k">Expanded</span><strong class="v mono" id="race-exp-a">0</strong></div>
+            <div><span class="k">Cost g(n)</span><strong class="v mono" id="race-cost-a">-</strong></div>
+            <div><span class="k">Steps</span><strong class="v mono" id="race-steps-a">-</strong></div>
+            <div><span class="k">Compute</span><strong class="v mono" id="race-cpu-a">0 ms</strong></div>
+          </div>
+        </div>
+
+        <!-- Transport + Timeline Scrubber (shared across Single & Race) -->
+        <div class="transport-bar" id="transport-bar">
+          <div class="transport-buttons">
+            <button type="button" id="btn-restart" class="icon-btn" title="Restart search (R)" aria-label="Restart">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+              </svg>
+            </button>
+            <button type="button" id="btn-step-back" class="icon-btn" title="Step back (Left Arrow)" aria-label="Step back">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <rect x="4" y="5" width="2.5" height="14"/><polygon points="19,5 9,12 19,19"/>
+              </svg>
+            </button>
+            <button type="button" id="btn-play" class="play-btn" title="Play / Pause (Space)">
+              <svg id="icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <polygon points="6,4 20,12 6,20"/>
+              </svg>
+              <svg id="icon-pause" class="is-hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <rect x="6" y="4" width="4.5" height="16"/><rect x="13.5" y="4" width="4.5" height="16"/>
+              </svg>
+              <span id="play-label">Play</span>
+            </button>
+            <button type="button" id="btn-step-fwd" class="icon-btn" title="Step forward (Right Arrow)" aria-label="Step forward">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <polygon points="5,5 15,12 5,19"/><rect x="17.5" y="5" width="2.5" height="14"/>
+              </svg>
+            </button>
+            <button type="button" id="btn-skip-end" class="icon-btn" title="Jump to end" aria-label="Jump to end">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="4,5 13,12 4,19" fill="currentColor"/><polygon points="12,5 21,12 12,19" fill="currentColor"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="scrubber-wrap">
+            <input type="range" id="timeline-slider" min="0" max="0" value="0" aria-label="Search timeline scrubber">
+            <span class="scrubber-label mono" id="step-counter">0 / 0</span>
+          </div>
+
+          <label class="speed-wrap" title="Animation speed (steps per second)">
+            <span>Speed</span>
+            <input type="range" id="speed-slider" min="1" max="100" value="42">
+            <span class="mono" id="speed-label">24/s</span>
+          </label>
+        </div>
+
+        <!-- Terrain Brush Editor Bar -->
+        <div class="brush-bar" aria-label="Paint terrain tiles">
+          <span class="brush-title">Sculpt Terrain:</span>
+          <div class="brush-buttons" id="brush-buttons">
+            <button type="button" class="brush-btn is-active" data-brush="inspect">Inspect</button>
+            <button type="button" class="brush-btn" data-brush="0"><span class="swatch" style="background:#c8ab7a"></span>Road <em>1.0</em></button>
+            <button type="button" class="brush-btn" data-brush="1"><span class="swatch" style="background:#6f9250"></span>Meadow <em>1.5</em></button>
+            <button type="button" class="brush-btn" data-brush="2"><span class="swatch" style="background:#a18f61"></span>Hills <em>2.3</em></button>
+            <button type="button" class="brush-btn" data-brush="3"><span class="swatch" style="background:#325a3a"></span>Forest <em>3.2</em></button>
+            <button type="button" class="brush-btn" data-brush="4"><span class="swatch" style="background:#2d534f"></span>Swamp <em>5.5</em></button>
+            <button type="button" class="brush-btn" data-brush="5"><span class="swatch" style="background:#525866"></span>Cliff <em>∞</em></button>
+            <button type="button" class="brush-btn" data-brush="start"><span class="swatch swatch-s">S</span>Camp</button>
+            <button type="button" class="brush-btn" data-brush="goal"><span class="swatch swatch-g">G</span>Citadel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Secondary Racer Column (Visible ONLY in Race Mode) -->
+      <section class="stage-column is-hidden" id="stage-secondary">
+        <div class="race-panel-header" id="race-header-b">
+          <span class="race-tag tag-b">Scout B</span>
+          <select id="race-algo-b" aria-label="Right racer algorithm"></select>
+          <span class="race-badge" id="race-status-b">Ready</span>
+        </div>
+
+        <div class="map-frame" id="map-frame-b">
+          <canvas id="canvas-b" aria-label="Secondary comparison search terrain map"></canvas>
+          <div class="map-overlay-top">
+            <div class="status-pill" id="status-pill-b" aria-live="polite">Ready</div>
+            <div class="bound-pill is-hidden" id="bound-pill-b"></div>
+          </div>
+          <div class="map-overlay-bottom">
+            <div class="hover-pill is-hidden" id="hover-pill-b"></div>
+          </div>
+        </div>
+
+        <div class="race-metrics" id="race-metrics-b">
+          <div class="race-meter-row">
+            <div class="race-meter-head">
+              <span>Memory (RAM)</span>
+              <span class="mono"><strong id="race-mem-b">0</strong> live / <strong id="race-peak-b">0</strong> peak</span>
+            </div>
+            <div class="meter-track">
+              <div class="meter-fill-reached" id="race-bar-reached-b"></div>
+              <div class="meter-fill-frontier" id="race-bar-frontier-b"></div>
+            </div>
+            <canvas id="race-spark-b" class="sparkline-canvas sparkline-sm"></canvas>
+          </div>
+          <div class="race-stats-grid">
+            <div><span class="k">Expanded</span><strong class="v mono" id="race-exp-b">0</strong></div>
+            <div><span class="k">Cost g(n)</span><strong class="v mono" id="race-cost-b">-</strong></div>
+            <div><span class="k">Steps</span><strong class="v mono" id="race-steps-b">-</strong></div>
+            <div><span class="k">Compute</span><strong class="v mono" id="race-cpu-b">0 ms</strong></div>
+          </div>
+        </div>
+
+        <!-- Head-to-Head Summary Card -->
+        <div class="race-verdict" id="race-verdict">
+          <span class="verdict-label">Head-to-Head</span>
+          <p id="race-verdict-text">Press Play to compare both scouts across the same terrain.</p>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Memory Meter, Timer, Legend, AIMA Field Guide (Single Mode) -->
+      <aside class="telemetry-sidebar" id="telemetry-sidebar">
+        <!-- Memory Meter Card -->
+        <section class="panel-card memory-card">
+          <div class="card-header">
+            <h2>Memory Meter</h2>
+            <span class="memory-model-tag" id="memory-model-tag">Graph RAM</span>
+          </div>
+
+          <div class="memory-hero">
+            <div>
+              <span class="hero-num mono" id="mem-live">0</span>
+              <span class="hero-unit">nodes in RAM</span>
+            </div>
+            <div class="peak-callout">
+              <span class="k">Peak</span>
+              <strong class="mono" id="mem-peak">0</strong>
+            </div>
+          </div>
+
+          <div class="meter-track meter-lg" aria-label="Live memory usage gauge">
+            <div class="meter-fill-reached" id="bar-reached"></div>
+            <div class="meter-fill-frontier" id="bar-frontier"></div>
+            <div class="meter-peak-pin" id="bar-peak-pin" title="Peak memory high-water mark"></div>
+          </div>
+
+          <div class="memory-breakdown">
+            <span class="chip-stat"><i class="swatch-dot dot-frontier"></i>Frontier <strong class="mono" id="mem-frontier">0</strong></span>
+            <span class="chip-stat"><i class="swatch-dot dot-reached"></i>Reached <strong class="mono" id="mem-reached">0</strong></span>
+            <span class="chip-stat">Map <strong class="mono" id="mem-capacity">704</strong></span>
+          </div>
+
+          <div class="sparkline-box">
+            <div class="sparkline-caption">
+              <span>Memory over time</span>
+              <span class="spark-note" id="spark-note">gold ticks = memory reset</span>
+            </div>
+            <canvas id="memory-sparkline" class="sparkline-canvas"></canvas>
+          </div>
+        </section>
+
+        <!-- Timer & Telemetry Card -->
+        <section class="panel-card timer-card">
+          <div class="card-header">
+            <h2>Timer &amp; Telemetry</h2>
+            <span class="pill-badge" id="optimality-pill">Ready</span>
+          </div>
+
+          <div class="timer-row">
+            <div class="timer-block">
+              <span class="k">Playback Timer</span>
+              <strong class="timer-readout mono" id="playback-timer">00:00.0</strong>
+            </div>
+            <div class="timer-block align-right">
+              <span class="k">Algorithm CPU</span>
+              <strong class="cpu-readout mono" id="cpu-timer">0.00 ms</strong>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-cell">
+              <span class="k">Expanded</span>
+              <strong class="v mono" id="stat-expanded">0</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="k">Generated</span>
+              <strong class="v mono" id="stat-generated">0</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="k">Path Cost g(n)</span>
+              <strong class="v mono" id="stat-cost">-</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="k">Optimal Ref</span>
+              <strong class="v mono" id="stat-optimal">-</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="k">Path Steps</span>
+              <strong class="v mono" id="stat-steps">-</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="k" id="stat-extra-label">Bound / Wave</span>
+              <strong class="v mono" id="stat-extra">-</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- Fog & Visual Legend -->
+        <section class="panel-card legend-card">
+          <div class="legend-grid">
+            <span><i class="leg-box leg-unexplored"></i>Unexplored</span>
+            <span><i class="leg-box leg-explored"></i>Explored</span>
+            <span><i class="leg-box leg-forgotten"></i>Forgotten</span>
+            <span><i class="leg-box leg-frontier"></i>Frontier</span>
+            <span><i class="leg-box leg-scout"></i>Explorer</span>
+            <span><i class="leg-box leg-path"></i>Route</span>
+          </div>
+        </section>
+
+        <!-- AIMA Chapter 3 Field Guide -->
+        <section class="panel-card guide-card">
+          <div class="card-header">
+            <h2 id="guide-title">A* Search</h2>
+            <span class="aima-tag" id="guide-section">AIMA §3.5.2</span>
+          </div>
+          <div class="formula-box mono" id="guide-formula">f(n) = g(n) + h(n)</div>
+          <p class="guide-summary" id="guide-summary"></p>
+          <div class="watch-box">
+            <strong>What to watch for:</strong>
+            <span id="guide-watch"></span>
+          </div>
+          <dl class="complexity-dl">
+            <div><dt>Frontier</dt><dd id="guide-frontier"></dd></div>
+            <div><dt>Time</dt><dd class="mono" id="guide-time"></dd></div>
+            <div><dt>Space</dt><dd class="mono" id="guide-space"></dd></div>
+            <div><dt>Complete</dt><dd id="guide-complete"></dd></div>
+            <div><dt>Optimal</dt><dd id="guide-optimal"></dd></div>
+          </dl>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
