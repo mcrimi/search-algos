@@ -85,12 +85,16 @@ export function neuromodRGB(da, ser) {
 }
 
 export class TerrainRenderer {
-  constructor(canvas) {
+  constructor(canvas, { sharedTerrainSource = null, maxTileSize = 32, maxViewportFrac = 0.65 } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
 
-    this.terrainCache = document.createElement('canvas');
-    this.terrainCtx = this.terrainCache.getContext('2d');
+    this.sharedTerrainSource = sharedTerrainSource;
+    this.maxTileSize = maxTileSize;
+    this.maxViewportFrac = maxViewportFrac;
+
+    this.terrainCache = sharedTerrainSource ? null : document.createElement('canvas');
+    this.terrainCtx = this.terrainCache ? this.terrainCache.getContext('2d') : null;
 
     this.fogCanvas = document.createElement('canvas');
     this.fogCtx = this.fogCanvas.getContext('2d');
@@ -120,30 +124,52 @@ export class TerrainRenderer {
     this._terrainDirty = true;
   }
 
+  ensureTerrainBuilt() {
+    if (!this.grid) return;
+    if (this.sharedTerrainSource) {
+      this.sharedTerrainSource.ensureTerrainBuilt();
+      this._terrainDirty = false;
+      return;
+    }
+    if (this._terrainDirty) {
+      this._rebuildTerrainCache();
+    }
+  }
+
+  getTerrainBitmap() {
+    if (this.sharedTerrainSource) {
+      return this.sharedTerrainSource.getTerrainBitmap();
+    }
+    this.ensureTerrainBuilt();
+    return this.terrainCache;
+  }
+
   resize() {
     if (!this.grid) return;
     const parent = this.canvas.parentElement;
-    const availW = parent ? parent.clientWidth - 12 : 896;
-    const tileW = Math.max(14, Math.floor(availW / this.grid.cols));
-    // Keep canvas sharp and generously sized without pushing transport controls offscreen
-    const maxTileH = Math.max(14, Math.floor((window.innerHeight * 0.65) / this.grid.rows));
-    this.tileSize = Math.min(32, tileW, maxTileH);
+    const availW = parent ? Math.max(180, parent.clientWidth - 10) : 896;
+    const tileW = Math.max(7, Math.floor(availW / this.grid.cols));
+    const maxTileH = Math.max(7, Math.floor((window.innerHeight * this.maxViewportFrac) / this.grid.rows));
+    this.tileSize = Math.min(this.maxTileSize, tileW, maxTileH);
 
     const cssW = this.grid.cols * this.tileSize;
     const cssH = this.grid.rows * this.tileSize;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.tileSize <= 13 ? 1.5 : 2);
 
     this.canvas.style.width = `${cssW}px`;
     this.canvas.style.height = `${cssH}px`;
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
 
-    this.terrainCache.width = this.canvas.width;
-    this.terrainCache.height = this.canvas.height;
+    if (this.terrainCache) {
+      this.terrainCache.width = this.canvas.width;
+      this.terrainCache.height = this.canvas.height;
+    }
 
-    // Soft fog buffer at 6px per tile -> buttery organic radial falloff when upscaled
-    this.fogCanvas.width = this.grid.cols * 8;
-    this.fogCanvas.height = this.grid.rows * 8;
+    // Soft fog buffer scaled cleanly to card size
+    const fogScale = this.tileSize <= 14 ? 5 : 8;
+    this.fogCanvas.width = this.grid.cols * fogScale;
+    this.fogCanvas.height = this.grid.rows * fogScale;
 
     this._terrainDirty = true;
   }
@@ -501,9 +527,7 @@ export class TerrainRenderer {
     dt = 0.016,
   }) {
     if (!this.grid) return;
-    if (this._terrainDirty) {
-      this._rebuildTerrainCache();
-    }
+    const terrainBitmap = this.getTerrainBitmap();
 
     this._pulse += dt * 3.2;
 
@@ -515,8 +539,8 @@ export class TerrainRenderer {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. Base procedural terrain
-    ctx.drawImage(this.terrainCache, 0, 0, cssW, cssH);
+    // 1. Base procedural terrain (shared bitmap in multi-racer arena!)
+    ctx.drawImage(terrainBitmap, 0, 0, cssW, cssH);
 
     // 2. Optional subtle tile grid lines
     if (showGrid) {

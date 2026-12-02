@@ -7,74 +7,60 @@ import { neuromodRGB, TerrainRenderer, thermalRGB } from './renderer.js';
 import { renderMemorySparkline, renderNeuromodPhaseMap, renderSweepChart } from './sparkline.js';
 import { buildTerrain, TERRAINS } from './terrains.js';
 
-const CLASSIC_MATCHUPS = [
-  { label: 'BFS vs UCS', algoA: 'bfs', algoB: 'ucs', terrain: 'mire-and-road' },
-  { label: 'UCS vs A*', algoA: 'ucs', algoB: 'astar', terrain: 'mountain-pass' },
-  { label: 'Greedy vs A*', algoA: 'greedy', algoB: 'astar', terrain: 'horseshoe-bastion' },
-  { label: 'A* vs IDA*', algoA: 'astar', algoB: 'idastar', terrain: 'forking-passes' },
-  { label: 'BFS vs IDS', algoA: 'bfs', algoB: 'ids', terrain: 'branching-canyon' },
-  { label: 'UCS vs Bidirectional', algoA: 'ucs', algoB: 'bidirectional', terrain: 'twin-outposts' },
-  { label: 'Cool vs Heat (Horseshoe)', algoA: 'annealed', algoB: 'annealed-heat', terrain: 'horseshoe-bastion', timeBudget: 290 },
-  { label: 'DA/5-HT vs A* (Alpine)', algoA: 'neuromod', algoB: 'astar', terrain: 'mountain-pass' },
-  { label: 'Epistemic vs Impulsive (Mire)', algoA: 'neuromod-epistemic', algoB: 'neuromod-impulsive', terrain: 'mire-and-road' },
-  { label: 'Balanced vs Cautious (Plains)', algoA: 'neuromod', algoB: 'neuromod-cautious', terrain: 'twin-outposts' },
-  { label: 'Impulsive vs Cautious (Horseshoe)', algoA: 'neuromod-impulsive', algoB: 'neuromod-cautious', terrain: 'horseshoe-bastion' },
-];
+const ALL_ALGO_IDS = ALGORITHMS.map((a) => a.id);
 
-const NEURO_PRESETS = [
+const RACE_LINEUPS = [
   {
-    label: 'Balanced Adaptive - Mire',
+    label: 'All 17 (Grand Prix)',
+    algos: ALL_ALGO_IDS,
     terrain: 'mire-and-road',
-    baselineDA: 0.65,
-    baseline5HT: 0.45,
-    reactivity: 0.90,
-    epistemicWeight: 0.30,
-    stochasticNoise: 0.0,
+    speedSlider: 68,
   },
   {
-    label: 'Optimal Shortcut - Alpine',
-    terrain: 'mountain-pass',
-    baselineDA: 0.65,
-    baseline5HT: 0.45,
-    reactivity: 0.90,
-    epistemicWeight: 0.30,
-    stochasticNoise: 0.0,
+    label: 'Best-First + Hybrids (9)',
+    algos: ['bfs', 'ucs', 'astar', 'weighted', 'greedy', 'annealed', 'annealed-heat', 'neuromod', 'neuromod-epistemic'],
+    terrain: 'mire-and-road',
+    speedSlider: 52,
   },
   {
-    label: 'Wall Brake - Horseshoe',
+    label: 'DA / 5-HT + A* (6)',
+    algos: ['astar', 'greedy', 'neuromod', 'neuromod-epistemic', 'neuromod-impulsive', 'neuromod-cautious'],
+    terrain: 'mire-and-road',
+    speedSlider: 48,
+  },
+  {
+    label: 'All Uninformed (6)',
+    algos: ['bfs', 'ucs', 'dfs', 'dls', 'ids', 'bidirectional'],
+    terrain: 'branching-canyon',
+    speedSlider: 58,
+  },
+  {
+    label: 'All Informed (5)',
+    algos: ['greedy', 'astar', 'weighted', 'idastar', 'rbfs'],
+    terrain: 'forking-passes',
+    speedSlider: 52,
+  },
+  {
+    label: 'Cool vs Heat vs DA/5-HT (4)',
+    algos: ['astar', 'annealed', 'annealed-heat', 'neuromod'],
     terrain: 'horseshoe-bastion',
-    baselineDA: 0.65,
-    baseline5HT: 0.45,
-    reactivity: 0.90,
-    epistemicWeight: 0.30,
-    stochasticNoise: 0.0,
+    timeBudget: 290,
+    speedSlider: 48,
   },
   {
-    label: 'Active Inference - Archipelago',
-    terrain: 'shattered-archipelago',
-    baselineDA: 0.62,
-    baseline5HT: 0.48,
-    reactivity: 0.90,
-    epistemicWeight: 0.70,
-    stochasticNoise: 0.0,
-  },
-  {
-    label: 'Impulsive (Hi DA / Lo 5-HT)',
+    label: 'BFS vs UCS (2)',
+    algos: ['bfs', 'ucs'],
     terrain: 'mire-and-road',
-    baselineDA: 0.94,
-    baseline5HT: 0.08,
-    reactivity: 0.50,
-    epistemicWeight: 0.0,
-    stochasticNoise: 0.0,
   },
   {
-    label: 'Over-Cautious (Lo DA / Hi 5-HT)',
-    terrain: 'twin-outposts',
-    baselineDA: 0.12,
-    baseline5HT: 0.94,
-    reactivity: 0.50,
-    epistemicWeight: 0.0,
-    stochasticNoise: 0.0,
+    label: 'UCS vs A* (2)',
+    algos: ['ucs', 'astar'],
+    terrain: 'mountain-pass',
+  },
+  {
+    label: 'Epistemic vs Impulsive (2)',
+    algos: ['neuromod-epistemic', 'neuromod-impulsive'],
+    terrain: 'mire-and-road',
   },
 ];
 
@@ -146,6 +132,63 @@ const ANNEAL_PRESETS = [
   },
 ];
 
+const NEURO_PRESETS = [
+  {
+    label: 'Balanced Adaptive - Mire',
+    terrain: 'mire-and-road',
+    baselineDA: 0.65,
+    baseline5HT: 0.45,
+    reactivity: 0.90,
+    epistemicWeight: 0.30,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Optimal Shortcut - Alpine',
+    terrain: 'mountain-pass',
+    baselineDA: 0.65,
+    baseline5HT: 0.45,
+    reactivity: 0.90,
+    epistemicWeight: 0.30,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Wall Brake - Horseshoe',
+    terrain: 'horseshoe-bastion',
+    baselineDA: 0.65,
+    baseline5HT: 0.45,
+    reactivity: 0.90,
+    epistemicWeight: 0.30,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Active Inference - Archipelago',
+    terrain: 'shattered-archipelago',
+    baselineDA: 0.62,
+    baseline5HT: 0.48,
+    reactivity: 0.90,
+    epistemicWeight: 0.70,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Impulsive (Hi DA / Lo 5-HT)',
+    terrain: 'mire-and-road',
+    baselineDA: 0.94,
+    baseline5HT: 0.08,
+    reactivity: 0.50,
+    epistemicWeight: 0.0,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Over-Cautious (Lo DA / Hi 5-HT)',
+    terrain: 'twin-outposts',
+    baselineDA: 0.12,
+    baseline5HT: 0.94,
+    reactivity: 0.50,
+    epistemicWeight: 0.0,
+    stochasticNoise: 0.0,
+  },
+];
+
 const STATE_LABELS = {
   [CELL_STATE.UNEXPLORED]: 'Unexplored',
   [CELL_STATE.FRONTIER]: 'Frontier (Open)',
@@ -156,9 +199,8 @@ const STATE_LABELS = {
 };
 
 const state = {
-  mode: 'single', // 'single' | 'race' | 'anneal'
+  mode: 'single', // 'single' | 'race' | 'anneal' | 'neuro'
   algoA: 'astar',
-  algoB: 'ucs',
   savedSingleAlgo: 'astar',
   terrainId: 'mountain-pass',
   seed: 909,
@@ -170,11 +212,17 @@ const state = {
   loopGuard: false,
   loopGuardManual: false,
 
+  // Multi-Agent Race Arena state (supports 2..17 simultaneous racers!)
+  raceLineup: ['astar', 'greedy', 'neuromod', 'neuromod-epistemic', 'neuromod-impulsive', 'neuromod-cautious'],
+  activeLineupPreset: 2,
+  raceSortBy: 'finish', // 'finish' | 'cost' | 'expanded' | 'memory' | 'cpu'
+  raceSlots: [],        // [{ algoId, result, replayer, renderer, hoveredIdx, dom }]
+
   // Annealing Lab parameters
-  annealDirection: 'cool',    // 'cool' (Explore -> Exploit) | 'heat' (Exploit -> Explore)
-  annealDriver: 'time',       // 'time' | 'memory' | 'hybrid'
-  annealSchedule: 'cosine',   // 'cosine' | 'exponential' | 'linear'
-  annealBasis: 'ucs',         // 'ucs' | 'bfs'
+  annealDirection: 'cool',
+  annealDriver: 'time',
+  annealSchedule: 'cosine',
+  annealBasis: 'ucs',
   annealTimeBudget: 140,
   annealMemoryBudget: 210,
   annealMinTemp: 0.0,
@@ -209,19 +257,22 @@ const state = {
   baseline: null,
   resultA: null,
   replayerA: null,
-  resultB: null,
-  replayerB: null,
   currentStep: 0,
   maxSteps: 0,
 
   hoveredIdxA: -1,
-  hoveredIdxB: -1,
   isPainting: false,
 };
 
 // DOM references
 const el = {
   workspace: document.getElementById('workspace'),
+  raceArenaShell: document.getElementById('race-arena-shell'),
+  singleControlsSlot: document.getElementById('single-controls-slot'),
+  raceControlsSlot: document.getElementById('race-controls-slot'),
+  transportBar: document.getElementById('transport-bar'),
+  brushBar: document.querySelector('.brush-bar'),
+
   algoRibbon: document.getElementById('algo-ribbon'),
   raceRibbon: document.getElementById('race-ribbon'),
   annealRibbon: document.getElementById('anneal-ribbon'),
@@ -255,23 +306,9 @@ const el = {
   heatmapSelect: document.getElementById('heatmap-select'),
 
   canvasA: document.getElementById('canvas-a'),
-  canvasB: document.getElementById('canvas-b'),
   statusPillA: document.getElementById('status-pill-a'),
-  statusPillB: document.getElementById('status-pill-b'),
   boundPillA: document.getElementById('bound-pill-a'),
-  boundPillB: document.getElementById('bound-pill-b'),
   hoverPillA: document.getElementById('hover-pill-a'),
-  hoverPillB: document.getElementById('hover-pill-b'),
-
-  stageSecondary: document.getElementById('stage-secondary'),
-  telemetrySidebar: document.getElementById('telemetry-sidebar'),
-  raceHeaderA: document.getElementById('race-header-a'),
-  raceMetricsA: document.getElementById('race-metrics-a'),
-  raceAlgoA: document.getElementById('race-algo-a'),
-  raceAlgoB: document.getElementById('race-algo-b'),
-  raceStatusA: document.getElementById('race-status-a'),
-  raceStatusB: document.getElementById('race-status-b'),
-  raceVerdictText: document.getElementById('race-verdict-text'),
 
   btnRestart: document.getElementById('btn-restart'),
   btnStepBack: document.getElementById('btn-step-back'),
@@ -286,7 +323,18 @@ const el = {
   speedSlider: document.getElementById('speed-slider'),
   speedLabel: document.getElementById('speed-label'),
 
-  // Single & Anneal telemetry
+  // Race Arena elements
+  raceCountBadge: document.getElementById('race-count-badge'),
+  raceRosterGroups: document.getElementById('race-roster-groups'),
+  raceArenaGrid: document.getElementById('race-arena-grid'),
+  raceOptBadge: document.getElementById('race-opt-badge'),
+  raceLeaderboardBody: document.getElementById('race-leaderboard-body'),
+  btnRaceAll: document.getElementById('btn-race-all'),
+  btnRaceBF: document.getElementById('btn-race-bf'),
+  btnRaceNeuro: document.getElementById('btn-race-neuro'),
+  btnRacePair: document.getElementById('btn-race-pair'),
+
+  // Single / Anneal / Neuro telemetry
   memoryModelTag: document.getElementById('memory-model-tag'),
   thermalBlock: document.getElementById('thermal-block'),
   tempLive: document.getElementById('temp-live'),
@@ -316,12 +364,10 @@ const el = {
   statExtraLabel: document.getElementById('stat-extra-label'),
   statExtra: document.getElementById('stat-extra'),
 
-  // Annealing Lab sidebar & deck cards
+  // Annealing Lab elements
   annealDeck: document.getElementById('anneal-deck'),
   legendCard: document.getElementById('legend-card'),
   annealControlsCard: document.getElementById('anneal-controls-card'),
-  annealBenchCard: document.getElementById('anneal-bench-card'),
-  annealSweepCard: document.getElementById('anneal-sweep-card'),
   annealTimeWrap: document.getElementById('anneal-time-wrap'),
   annealMemWrap: document.getElementById('anneal-mem-wrap'),
   annealTimeSlider: document.getElementById('anneal-time-slider'),
@@ -340,7 +386,7 @@ const el = {
   sweepRevLabel: document.getElementById('sweep-rev-label'),
   sweepResLabel: document.getElementById('sweep-res-label'),
 
-  // Neuromodulator Lab DOM refs
+  // Neuromodulator Lab elements
   neuroDeck: document.getElementById('neuro-deck'),
   neuroBlock: document.getElementById('neuro-block'),
   neuroControlsCard: document.getElementById('neuro-controls-card'),
@@ -377,31 +423,10 @@ const el = {
   guideSpace: document.getElementById('guide-space'),
   guideComplete: document.getElementById('guide-complete'),
   guideOptimal: document.getElementById('guide-optimal'),
-
-  // Race metrics
-  raceMemA: document.getElementById('race-mem-a'),
-  racePeakA: document.getElementById('race-peak-a'),
-  raceBarReachedA: document.getElementById('race-bar-reached-a'),
-  raceBarFrontierA: document.getElementById('race-bar-frontier-a'),
-  raceSparkA: document.getElementById('race-spark-a'),
-  raceExpA: document.getElementById('race-exp-a'),
-  raceCostA: document.getElementById('race-cost-a'),
-  raceStepsA: document.getElementById('race-steps-a'),
-  raceCpuA: document.getElementById('race-cpu-a'),
-
-  raceMemB: document.getElementById('race-mem-b'),
-  racePeakB: document.getElementById('race-peak-b'),
-  raceBarReachedB: document.getElementById('race-bar-reached-b'),
-  raceBarFrontierB: document.getElementById('race-bar-frontier-b'),
-  raceSparkB: document.getElementById('race-spark-b'),
-  raceExpB: document.getElementById('race-exp-b'),
-  raceCostB: document.getElementById('race-cost-b'),
-  raceStepsB: document.getElementById('race-steps-b'),
-  raceCpuB: document.getElementById('race-cpu-b'),
 };
 
+// Primary renderer also acts as the shared high-DPI terrain bitmap provider for all Race Arena cards!
 const rendererA = new TerrainRenderer(el.canvasA);
-const rendererB = new TerrainRenderer(el.canvasB);
 
 function stepsPerSecond() {
   const t = (state.speedSlider - 1) / 99;
@@ -417,13 +442,6 @@ function formatTimer(ms) {
 }
 
 function populateControls() {
-  const raceGroups = [
-    { label: 'Uninformed (AIMA §3.4)', match: (a) => a.category === 'Uninformed' },
-    { label: 'Informed (AIMA §3.5)', match: (a) => a.category === 'Informed' },
-    { label: 'Annealing (Open-Loop)', match: (a) => a.category === 'Hybrid' },
-    { label: 'DA / 5-HT (Closed-Loop)', match: (a) => a.category === 'DA / 5-HT' },
-  ];
-
   // Explore mode pills (pure AIMA Chapter 3 Uninformed + Informed)
   for (const algo of ALGORITHMS) {
     if (algo.category === 'Uninformed' || algo.category === 'Informed') {
@@ -442,31 +460,46 @@ function populateControls() {
     }
   }
 
-  // Grouped Race Mode dropdowns (all 17 algorithms incl. Annealing & all 4 DA / 5-HT phenotypes)
-  for (const grp of raceGroups) {
-    const ogA = document.createElement('optgroup');
-    ogA.label = grp.label;
-    const ogB = document.createElement('optgroup');
-    ogB.label = grp.label;
-    for (const algo of ALGORITHMS) {
-      if (!grp.match(algo)) continue;
-      ogA.appendChild(new Option(algo.name, algo.id));
-      ogB.appendChild(new Option(algo.name, algo.id));
-    }
-    el.raceAlgoA.appendChild(ogA);
-    el.raceAlgoB.appendChild(ogB);
-  }
-
-  // Race quick matchups
-  CLASSIC_MATCHUPS.forEach((m, idx) => {
+  // Race Lineup preset pills
+  RACE_LINEUPS.forEach((m, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'matchup-pill';
     btn.dataset.matchup = String(idx);
     btn.textContent = m.label;
-    btn.addEventListener('click', () => applyMatchup(idx));
+    btn.addEventListener('click', () => applyRaceLineupPreset(idx));
     el.matchupPills.appendChild(btn);
   });
+
+  // Race Competitor Toggle Chips (all 17 algorithms grouped cleanly!)
+  const rosterGroups = [
+    { label: 'Uninformed', cat: 'Uninformed', cls: '' },
+    { label: 'Informed', cat: 'Informed', cls: '' },
+    { label: 'Annealing', cat: 'Hybrid', cls: 'cat-hybrid' },
+    { label: 'DA / 5-HT', cat: 'DA / 5-HT', cls: 'cat-neuro' },
+  ];
+
+  for (const grp of rosterGroups) {
+    const wrap = document.createElement('div');
+    wrap.className = 'roster-group';
+    const tag = document.createElement('span');
+    tag.className = 'roster-group-tag';
+    tag.textContent = grp.label;
+    wrap.appendChild(tag);
+
+    for (const algo of ALGORITHMS) {
+      if (algo.category !== grp.cat) continue;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `roster-chip ${grp.cls}`.trim();
+      chip.dataset.racer = algo.id;
+      chip.textContent = algo.shortName;
+      chip.title = `Toggle ${algo.name} in the race arena`;
+      chip.addEventListener('click', () => toggleRaceCompetitor(algo.id));
+      wrap.appendChild(chip);
+    }
+    el.raceRosterGroups.appendChild(wrap);
+  }
 
   // Annealing Lab quick presets
   ANNEAL_PRESETS.forEach((p, idx) => {
@@ -502,22 +535,201 @@ function populateControls() {
   }
 }
 
+function toggleRaceCompetitor(algoId) {
+  const idx = state.raceLineup.indexOf(algoId);
+  if (idx >= 0) {
+    if (state.raceLineup.length <= 2) return; // Always keep at least 2 racers
+    state.raceLineup.splice(idx, 1);
+  } else {
+    state.raceLineup.push(algoId);
+  }
+  state.activeLineupPreset = -1;
+  rebuildRaceArenaDOM();
+  recomputeSearches({ autoPlay: true });
+}
+
+function setRaceLineup(algoIds, { presetIndex = -1, terrainId = null, speedSlider = null, timeBudget = null } = {}) {
+  state.raceLineup = algoIds.slice();
+  state.activeLineupPreset = presetIndex;
+  if (timeBudget) {
+    state.annealDriver = 'time';
+    state.annealTimeBudget = timeBudget;
+  }
+  if (speedSlider) {
+    state.speedSlider = speedSlider;
+    el.speedSlider.value = String(speedSlider);
+  }
+  rebuildRaceArenaDOM();
+  if (terrainId && terrainId !== state.terrainId) {
+    state.loopGuardManual = false;
+    loadTerrain(terrainId, { autoRun: true });
+  } else {
+    recomputeSearches({ autoPlay: true });
+  }
+}
+
+function applyRaceLineupPreset(index) {
+  const p = RACE_LINEUPS[index];
+  if (!p) return;
+  setRaceLineup(p.algos, {
+    presetIndex: index,
+    terrainId: p.terrain,
+    speedSlider: p.speedSlider || 45,
+    timeBudget: p.timeBudget || null,
+  });
+}
+
+function rebuildRaceArenaDOM() {
+  const count = state.raceLineup.length;
+  const cols = count <= 2 ? 2 : count <= 6 ? 3 : 4;
+  el.raceArenaGrid.dataset.cols = String(cols);
+  el.raceArenaGrid.innerHTML = '';
+
+  const maxTileSize = cols === 2 ? 26 : cols === 3 ? 16 : 12;
+  const maxViewportFrac = cols === 2 ? 0.50 : cols === 3 ? 0.34 : 0.25;
+
+  state.raceSlots = state.raceLineup.map((algoId) => {
+    const algo = getAlgorithm(algoId);
+    const card = document.createElement('article');
+    card.className = 'racer-card';
+    card.dataset.algo = algoId;
+
+    const head = document.createElement('div');
+    head.className = 'racer-card-head';
+
+    const rankPill = document.createElement('span');
+    rankPill.className = 'rank-pill';
+    rankPill.textContent = '-';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'racer-name';
+    nameEl.textContent = algo.shortName;
+    nameEl.title = `${algo.name} (${algo.aimaSection})`;
+
+    const statusEl = document.createElement('span');
+    statusEl.className = 'racer-status';
+    statusEl.textContent = 'Ready';
+
+    head.appendChild(rankPill);
+    head.appendChild(nameEl);
+    head.appendChild(statusEl);
+
+    if (count > 2) {
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'racer-remove';
+      rmBtn.textContent = '×';
+      rmBtn.title = `Remove ${algo.shortName}`;
+      rmBtn.addEventListener('click', () => toggleRaceCompetitor(algoId));
+      head.appendChild(rmBtn);
+    }
+
+    const frame = document.createElement('div');
+    frame.className = 'racer-map-frame';
+
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-label', `${algo.name} search terrain`);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'racer-overlay';
+    const miniPill = document.createElement('span');
+    miniPill.className = 'racer-mini-pill is-hidden';
+    overlay.appendChild(miniPill);
+
+    frame.appendChild(canvas);
+    frame.appendChild(overlay);
+
+    const meterTrack = document.createElement('div');
+    meterTrack.className = 'meter-track';
+    const barReached = document.createElement('div');
+    barReached.className = 'meter-fill-reached';
+    const barFrontier = document.createElement('div');
+    barFrontier.className = 'meter-fill-frontier';
+    meterTrack.appendChild(barReached);
+    meterTrack.appendChild(barFrontier);
+
+    const spark = document.createElement('canvas');
+    spark.className = 'racer-spark';
+
+    const stats = document.createElement('div');
+    stats.className = 'racer-stats';
+    stats.innerHTML = `
+      <div><span class="k">Exp</span><strong class="v mono" data-f="exp">0</strong></div>
+      <div><span class="k">RAM</span><strong class="v mono" data-f="ram">0</strong></div>
+      <div><span class="k">Cost</span><strong class="v mono" data-f="cost">-</strong></div>
+      <div><span class="k">CPU</span><strong class="v mono" data-f="cpu">0ms</strong></div>
+    `;
+
+    card.appendChild(head);
+    card.appendChild(frame);
+    card.appendChild(meterTrack);
+    card.appendChild(spark);
+    card.appendChild(stats);
+    el.raceArenaGrid.appendChild(card);
+
+    const renderer = new TerrainRenderer(canvas, {
+      sharedTerrainSource: rendererA,
+      maxTileSize,
+      maxViewportFrac,
+    });
+
+    const slot = {
+      algoId,
+      algo,
+      result: null,
+      replayer: null,
+      renderer,
+      hoveredIdx: -1,
+      dom: {
+        card,
+        rankPill,
+        statusEl,
+        miniPill,
+        barReached,
+        barFrontier,
+        spark,
+        expEl: stats.querySelector('[data-f="exp"]'),
+        ramEl: stats.querySelector('[data-f="ram"]'),
+        costEl: stats.querySelector('[data-f="cost"]'),
+        cpuEl: stats.querySelector('[data-f="cpu"]'),
+      },
+    };
+
+    bindRaceCanvasEvents(canvas, slot);
+    return slot;
+  });
+
+  if (state.grid) {
+    rendererA.ensureTerrainBuilt();
+    requestAnimationFrame(() => {
+      for (const slot of state.raceSlots) {
+        slot.renderer.setGrid(state.grid);
+      }
+      updateTelemetry();
+    });
+  }
+}
+
 function syncControlsUI() {
   const isRace = state.mode === 'race';
   const isAnneal = state.mode === 'anneal';
   const isNeuro = state.mode === 'neuro';
   const isSingle = state.mode === 'single';
 
-  el.workspace.classList.toggle('is-race', isRace);
+  el.workspace.classList.toggle('is-hidden', isRace);
+  el.raceArenaShell.classList.toggle('is-hidden', !isRace);
+
+  // Place shared Transport + Sculpt Terrain bars in the active shell
+  const targetSlot = isRace ? el.raceControlsSlot : el.singleControlsSlot;
+  if (el.transportBar.parentElement !== targetSlot) {
+    targetSlot.appendChild(el.transportBar);
+    targetSlot.appendChild(el.brushBar);
+  }
+
   el.algoRibbon.classList.toggle('is-hidden', !isSingle);
   el.raceRibbon.classList.toggle('is-hidden', !isRace);
   el.annealRibbon.classList.toggle('is-hidden', !isAnneal);
   el.neuroRibbon.classList.toggle('is-hidden', !isNeuro);
-
-  el.stageSecondary.classList.toggle('is-hidden', !isRace);
-  el.telemetrySidebar.classList.toggle('is-hidden', isRace);
-  el.raceHeaderA.classList.toggle('is-hidden', !isRace);
-  el.raceMetricsA.classList.toggle('is-hidden', !isRace);
 
   // Mode-specific sidebar & analytics deck cards
   el.thermalBlock.classList.toggle('is-hidden', !isAnneal);
@@ -537,12 +749,13 @@ function syncControlsUI() {
     btn.setAttribute('aria-selected', String(active));
   });
 
-  // Active single algo pill
+  // Active pills
   document.querySelectorAll('.algo-pill').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.algo === state.algoA);
   });
-
-  // Active anneal & neuro preset pills
+  document.querySelectorAll('#matchup-pills .matchup-pill').forEach((btn) => {
+    btn.classList.toggle('is-active', Number(btn.dataset.matchup) === state.activeLineupPreset);
+  });
   document.querySelectorAll('#anneal-preset-pills .matchup-pill').forEach((btn) => {
     btn.classList.toggle('is-active', Number(btn.dataset.preset) === state.activeAnnealPreset);
   });
@@ -550,20 +763,16 @@ function syncControlsUI() {
     btn.classList.toggle('is-active', Number(btn.dataset.neuropreset) === state.activeNeuroPreset);
   });
 
-  el.neuroDASlider.value = String(state.neuroBaselineDA);
-  el.neuroDAVal.textContent = state.neuroBaselineDA.toFixed(2);
-  el.neuroSerSlider.value = String(state.neuroBaseline5HT);
-  el.neuroSerVal.textContent = state.neuroBaseline5HT.toFixed(2);
-  el.neuroReactSlider.value = String(state.neuroReactivity);
-  el.neuroReactVal.textContent = state.neuroReactivity.toFixed(2);
-  el.neuroEpiSlider.value = String(state.neuroEpistemic);
-  el.neuroEpiVal.textContent = state.neuroEpistemic.toFixed(2);
-  el.neuroNoiseSlider.value = String(state.neuroNoise);
-  el.neuroNoiseVal.textContent = state.neuroNoise.toFixed(1);
-  el.btnNeuroReroll.classList.toggle('is-hidden', state.neuroNoise <= 0);
+  // Race roster chips & sort pills
+  const lineupSet = new Set(state.raceLineup);
+  document.querySelectorAll('.roster-chip').forEach((chip) => {
+    chip.classList.toggle('is-active', lineupSet.has(chip.dataset.racer));
+  });
+  el.raceCountBadge.textContent = `${state.raceLineup.length} / ${ALGORITHMS.length} active`;
+  document.querySelectorAll('#race-sort-group .seg-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.sort === state.raceSortBy);
+  });
 
-  el.raceAlgoA.value = state.algoA;
-  el.raceAlgoB.value = state.algoB;
   el.terrainSelect.value = state.terrainId;
   el.btnNewSeed.classList.toggle('is-hidden', state.terrainId !== 'procedural-frontier');
   el.autoPairTerrain.checked = state.autoPairTerrain;
@@ -611,16 +820,27 @@ function syncControlsUI() {
   el.annealNoiseVal.textContent = state.annealNoise.toFixed(1);
   el.btnRerollNoise.classList.toggle('is-hidden', state.annealNoise <= 0);
 
-  // Contextual algorithm parameters
-  const algoA = getAlgorithm(state.algoA);
-  const algoB = getAlgorithm(state.algoB);
-  const needsHeuristic =
-    isAnneal || isNeuro || (isRace ? (algoA.usesHeuristic || algoB.usesHeuristic) : algoA.usesHeuristic);
-  const needsWeight = isRace ? (algoA.hasWeight || algoB.hasWeight) : Boolean(algoA.hasWeight);
-  const needsDepth = isRace ? (algoA.hasDepthLimit || algoB.hasDepthLimit) : Boolean(algoA.hasDepthLimit);
-  const needsLoopGuard = isRace
-    ? (algoA.supportsLoopGuard || algoB.supportsLoopGuard)
-    : Boolean(algoA.supportsLoopGuard);
+  // Neuromod controls
+  el.neuroDASlider.value = String(state.neuroBaselineDA);
+  el.neuroDAVal.textContent = state.neuroBaselineDA.toFixed(2);
+  el.neuroSerSlider.value = String(state.neuroBaseline5HT);
+  el.neuroSerVal.textContent = state.neuroBaseline5HT.toFixed(2);
+  el.neuroReactSlider.value = String(state.neuroReactivity);
+  el.neuroReactVal.textContent = state.neuroReactivity.toFixed(2);
+  el.neuroEpiSlider.value = String(state.neuroEpistemic);
+  el.neuroEpiVal.textContent = state.neuroEpistemic.toFixed(2);
+  el.neuroNoiseSlider.value = String(state.neuroNoise);
+  el.neuroNoiseVal.textContent = state.neuroNoise.toFixed(1);
+  el.btnNeuroReroll.classList.toggle('is-hidden', state.neuroNoise <= 0);
+
+  // Contextual top-bar algorithm parameters
+  const activeAlgos = isRace
+    ? state.raceLineup.map((id) => getAlgorithm(id))
+    : [getAlgorithm(state.algoA)];
+  const needsHeuristic = isAnneal || isNeuro || activeAlgos.some((a) => a.usesHeuristic);
+  const needsWeight = activeAlgos.some((a) => a.hasWeight);
+  const needsDepth = activeAlgos.some((a) => a.hasDepthLimit);
+  const needsLoopGuard = activeAlgos.some((a) => a.supportsLoopGuard);
 
   el.heuristicWrap.classList.toggle('is-hidden', !needsHeuristic);
   el.weightWrap.classList.toggle('is-hidden', !needsWeight);
@@ -639,9 +859,11 @@ function syncControlsUI() {
   el.depthVal.textContent = String(state.depthLimit);
   el.loopguardCheckbox.checked = state.loopGuard;
 
+  el.speedSlider.value = String(state.speedSlider);
   el.speedLabel.textContent = `${stepsPerSecond()}/s`;
 
   // Field Guide for Explore mode
+  const algoA = getAlgorithm(state.algoA);
   el.guideTitle.textContent = algoA.name;
   el.guideSection.textContent = algoA.aimaSection;
   el.guideFormula.textContent = algoA.formula;
@@ -653,7 +875,6 @@ function syncControlsUI() {
   el.guideComplete.textContent = algoA.complete;
   el.guideOptimal.textContent = algoA.optimal;
 
-  // Memory model tag
   if (isNeuro) {
     el.memoryModelTag.textContent = state.neuroEpistemic > 0 ? 'DA/5-HT + Epistemic' : 'Opponent DA/5-HT';
   } else if (isAnneal) {
@@ -685,7 +906,10 @@ function loadTerrain(terrainId, { autoRun = true } = {}) {
     state.loopGuard = !state.grid.treeLike;
   }
   rendererA.setGrid(state.grid);
-  rendererB.setGrid(state.grid);
+  rendererA.ensureTerrainBuilt();
+  for (const slot of state.raceSlots) {
+    slot.renderer.setGrid(state.grid);
+  }
   if (autoRun) {
     recomputeSearches({ autoPlay: true });
   }
@@ -699,7 +923,6 @@ function runSingleAlgo(algoId) {
     weight: state.weight,
     depthLimit: state.depthLimit,
     loopGuard: state.loopGuard,
-    // Annealing parameters
     driver: state.annealDriver,
     schedule: state.annealSchedule,
     exploreBasis: state.annealBasis,
@@ -709,12 +932,97 @@ function runSingleAlgo(algoId) {
     maxTemp: state.annealMaxTemp,
     thermalNoise: state.annealNoise,
     noiseSeed: state.annealNoiseSeed,
-    // Neuromodulator parameters (used when algoId === 'neuromod')
     baselineDA: state.neuroBaselineDA,
     baseline5HT: state.neuroBaseline5HT,
     reactivity: state.neuroReactivity,
     epistemicWeight: state.neuroEpistemic,
     stochasticNoise: state.neuroNoise,
+  });
+}
+
+function updateAnnealAnalytics() {
+  if (state.mode !== 'anneal' || !state.grid || !state.resultA) return;
+
+  const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
+  const bfs = runSingleAlgo('bfs');
+  const ucs = runSingleAlgo('ucs');
+  const astar = runSingleAlgo('astar');
+  const greedy = runSingleAlgo('greedy');
+  const coolRes = state.annealDirection === 'cool' ? state.resultA : runSingleAlgo('annealed');
+  const heatRes = state.annealDirection === 'heat' ? state.resultA : runSingleAlgo('annealed-heat');
+
+  const rows = [
+    { name: 'BFS (hop)', res: bfs, rowClass: '' },
+    { name: 'UCS (T=1)', res: ucs, rowClass: '' },
+    { name: 'A* (T=0.5)', res: astar, rowClass: '' },
+    {
+      name: `Cool (1->${state.annealMinTemp.toFixed(1)})`,
+      res: coolRes,
+      rowClass: state.annealDirection === 'cool' ? 'is-annealed' : 'is-annealed-alt',
+    },
+    {
+      name: `Heat (0->${state.annealMaxTemp.toFixed(1)})`,
+      res: heatRes,
+      rowClass: state.annealDirection === 'heat' ? 'is-annealed' : 'is-annealed-alt',
+    },
+    { name: 'Greedy (T=0)', res: greedy, rowClass: '' },
+  ];
+
+  el.annealBenchBody.innerHTML = '';
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    if (row.rowClass) tr.className = row.rowClass;
+    const costStr = row.res.found ? row.res.pathCost.toFixed(1) : 'None';
+    let vsStr = '-';
+    let vsClass = '';
+    if (row.res.found && Number.isFinite(optCost)) {
+      const diff = row.res.pathCost - optCost;
+      if (Math.abs(diff) < 1e-3) {
+        vsStr = 'Opt';
+        vsClass = 'bench-opt';
+      } else {
+        vsStr = `+${Math.round((diff / optCost) * 100)}%`;
+        vsClass = 'bench-sub';
+      }
+    }
+    tr.innerHTML = `
+      <td>${row.name}</td>
+      <td>${row.res.nodesExpanded}</td>
+      <td>${row.res.peakMemory}</td>
+      <td>${costStr}</td>
+      <td class="${vsClass}">${vsStr}</td>
+    `;
+    el.annealBenchBody.appendChild(tr);
+  }
+
+  const sweepDriver = state.annealDriver === 'memory' ? 'memory' : 'time';
+  const activeDir = state.annealDirection;
+  const revDir = activeDir === 'cool' ? 'heat' : 'cool';
+  el.sweepActiveLabel.textContent = activeDir === 'cool' ? 'Cool' : 'Heat';
+  el.sweepRevLabel.textContent = revDir === 'cool' ? 'Cool' : 'Heat';
+  el.sweepResLabel.textContent = sweepDriver === 'memory' ? 'RAM' : 'Exp';
+
+  const sharedSweepOpts = {
+    allowDiagonal: state.allowDiagonal,
+    heuristic: state.heuristic,
+    driver: sweepDriver,
+    schedule: state.annealSchedule,
+    exploreBasis: state.annealBasis,
+    minTemp: state.annealMinTemp,
+    maxTemp: state.annealMaxTemp,
+    thermalNoise: state.annealNoise,
+    noiseSeed: state.annealNoiseSeed,
+  };
+
+  const sweepRows = runBudgetSweep(state.grid, { ...sharedSweepOpts, direction: activeDir });
+  const compareRows = runBudgetSweep(state.grid, { ...sharedSweepOpts, direction: revDir });
+
+  const selectedBudget = sweepDriver === 'memory' ? state.annealMemoryBudget : state.annealTimeBudget;
+  state.sweepHitPoints = renderSweepChart(el.sweepChart, sweepRows, {
+    optimalCost: optCost,
+    selectedBudget,
+    driver: sweepDriver,
+    compareRows,
   });
 }
 
@@ -795,114 +1103,29 @@ function updateNeuroAnalytics() {
   });
 }
 
-function updateAnnealAnalytics() {
-  if (state.mode !== 'anneal' || !state.grid || !state.resultA) return;
-
-  // 1. Live Best-First Family Comparison Table (shows BOTH Cool & Heat side-by-side!)
-  const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
-  const bfs = runSingleAlgo('bfs');
-  const ucs = runSingleAlgo('ucs');
-  const astar = runSingleAlgo('astar');
-  const greedy = runSingleAlgo('greedy');
-  const coolRes = state.annealDirection === 'cool' ? state.resultA : runSingleAlgo('annealed');
-  const heatRes = state.annealDirection === 'heat' ? state.resultA : runSingleAlgo('annealed-heat');
-
-  const rows = [
-    { name: 'BFS (hop)', res: bfs, rowClass: '' },
-    { name: 'UCS (T=1)', res: ucs, rowClass: '' },
-    { name: 'A* (T=0.5)', res: astar, rowClass: '' },
-    {
-      name: `Cool (1->${state.annealMinTemp.toFixed(1)})`,
-      res: coolRes,
-      rowClass: state.annealDirection === 'cool' ? 'is-annealed' : 'is-annealed-alt',
-    },
-    {
-      name: `Heat (0->${state.annealMaxTemp.toFixed(1)})`,
-      res: heatRes,
-      rowClass: state.annealDirection === 'heat' ? 'is-annealed' : 'is-annealed-alt',
-    },
-    { name: 'Greedy (T=0)', res: greedy, rowClass: '' },
-  ];
-
-  el.annealBenchBody.innerHTML = '';
-  for (const row of rows) {
-    const tr = document.createElement('tr');
-    if (row.rowClass) tr.className = row.rowClass;
-    const costStr = row.res.found ? row.res.pathCost.toFixed(1) : 'None';
-    let vsStr = '-';
-    let vsClass = '';
-    if (row.res.found && Number.isFinite(optCost)) {
-      const diff = row.res.pathCost - optCost;
-      if (Math.abs(diff) < 1e-3) {
-        vsStr = 'Opt';
-        vsClass = 'bench-opt';
-      } else {
-        vsStr = `+${Math.round((diff / optCost) * 100)}%`;
-        vsClass = 'bench-sub';
-      }
-    }
-
-    tr.innerHTML = `
-      <td>${row.name}</td>
-      <td>${row.res.nodesExpanded}</td>
-      <td>${row.res.peakMemory}</td>
-      <td>${costStr}</td>
-      <td class="${vsClass}">${vsStr}</td>
-    `;
-    el.annealBenchBody.appendChild(tr);
-  }
-
-  // 2. Interactive Dual-Direction Budget Sweep Pareto Chart
-  const sweepDriver = state.annealDriver === 'memory' ? 'memory' : 'time';
-  const activeDir = state.annealDirection;
-  const revDir = activeDir === 'cool' ? 'heat' : 'cool';
-  el.sweepActiveLabel.textContent = activeDir === 'cool' ? 'Cool' : 'Heat';
-  el.sweepRevLabel.textContent = revDir === 'cool' ? 'Cool' : 'Heat';
-  el.sweepResLabel.textContent = sweepDriver === 'memory' ? 'RAM' : 'Exp';
-
-  const sharedSweepOpts = {
-    allowDiagonal: state.allowDiagonal,
-    heuristic: state.heuristic,
-    driver: sweepDriver,
-    schedule: state.annealSchedule,
-    exploreBasis: state.annealBasis,
-    minTemp: state.annealMinTemp,
-    maxTemp: state.annealMaxTemp,
-    thermalNoise: state.annealNoise,
-    noiseSeed: state.annealNoiseSeed,
-  };
-
-  const sweepRows = runBudgetSweep(state.grid, { ...sharedSweepOpts, direction: activeDir });
-  const compareRows = runBudgetSweep(state.grid, { ...sharedSweepOpts, direction: revDir });
-
-  const selectedBudget = sweepDriver === 'memory' ? state.annealMemoryBudget : state.annealTimeBudget;
-  state.sweepHitPoints = renderSweepChart(el.sweepChart, sweepRows, {
-    optimalCost: optCost,
-    selectedBudget,
-    driver: sweepDriver,
-    compareRows,
-  });
-}
-
 function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
   state.baseline = computeOptimalBaseline(state.grid, state.allowDiagonal);
 
-  const primaryAlgo =
-    state.mode === 'neuro'
-      ? 'neuromod'
-      : state.mode === 'anneal'
-        ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
-        : state.algoA;
-  state.resultA = runSingleAlgo(primaryAlgo);
-  state.replayerA = new TraceReplayer(state.resultA.trace);
-
   if (state.mode === 'race') {
-    state.resultB = runSingleAlgo(state.algoB);
-    state.replayerB = new TraceReplayer(state.resultB.trace);
-    state.maxSteps = Math.max(state.replayerA.totalSteps, state.replayerB.totalSteps);
+    if (state.raceSlots.length !== state.raceLineup.length) {
+      rebuildRaceArenaDOM();
+    }
+    let maxS = 1;
+    for (const slot of state.raceSlots) {
+      slot.result = runSingleAlgo(slot.algoId);
+      slot.replayer = new TraceReplayer(slot.result.trace);
+      if (slot.replayer.totalSteps > maxS) maxS = slot.replayer.totalSteps;
+    }
+    state.maxSteps = maxS;
   } else {
-    state.resultB = null;
-    state.replayerB = null;
+    const primaryAlgo =
+      state.mode === 'neuro'
+        ? 'neuromod'
+        : state.mode === 'anneal'
+          ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
+          : state.algoA;
+    state.resultA = runSingleAlgo(primaryAlgo);
+    state.replayerA = new TraceReplayer(state.resultA.trace);
     state.maxSteps = state.replayerA.totalSteps;
   }
 
@@ -930,11 +1153,14 @@ function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
 function seekStep(step) {
   const clamped = Math.max(0, Math.min(Math.max(0, state.maxSteps - 1), step));
   state.currentStep = clamped;
-  if (state.replayerA) {
+  if (state.mode === 'race') {
+    for (const slot of state.raceSlots) {
+      if (slot.replayer) {
+        slot.replayer.seek(Math.min(clamped, slot.replayer.totalSteps - 1));
+      }
+    }
+  } else if (state.replayerA) {
     state.replayerA.seek(Math.min(clamped, state.replayerA.totalSteps - 1));
-  }
-  if (state.replayerB) {
-    state.replayerB.seek(Math.min(clamped, state.replayerB.totalSteps - 1));
   }
   el.timelineSlider.value = String(clamped);
   el.stepCounter.textContent = `${clamped + 1} / ${Math.max(1, state.maxSteps)}`;
@@ -983,249 +1209,336 @@ function updateBoundPill(pillEl, m) {
   }
 }
 
-function updateTelemetry() {
+function updateRaceArenaTelemetry() {
   const gridSize = state.grid ? state.grid.size : 704;
+  const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
+  el.raceOptBadge.textContent = Number.isFinite(optCost)
+    ? `Optimal C*: ${optCost.toFixed(1)}`
+    : 'Unreachable';
 
-  const mA = state.replayerA ? state.replayerA.metrics : null;
-  if (mA) {
-    el.statusPillA.textContent = mA.statusText || 'Exploring...';
-    updateBoundPill(el.boundPillA, mA);
+  let sharedPeak = 10;
+  for (const slot of state.raceSlots) {
+    if (slot.result && slot.result.peakMemory > sharedPeak) {
+      sharedPeak = slot.result.peakMemory;
+    }
   }
 
-  if (state.mode !== 'race') {
-    const res = state.resultA;
-    const rep = state.replayerA;
-    if (!res || !rep || !mA) return;
+  // Compute live finish order (by totalSteps for solved racers that have already crossed the finish line!)
+  const finishedSolved = state.raceSlots
+    .filter((s) => s.result && s.result.found && s.replayer && s.replayer.currentStep >= s.replayer.totalSteps - 1)
+    .sort((a, b) => a.replayer.totalSteps - b.replayer.totalSteps || a.result.pathCost - b.result.pathCost);
 
-    const atEnd = rep.currentStep >= rep.totalSteps - 1;
+  const finishRankMap = new Map();
+  finishedSolved.forEach((s, idx) => finishRankMap.set(s.algoId, idx + 1));
 
-    // Thermal Gauge (Annealing Lab)
-    if (state.mode === 'anneal' && typeof mA.temperature === 'number') {
-      const T = mA.temperature;
-      const [r, g, b] = thermalRGB(T);
-      el.tempLive.textContent = `T = ${T.toFixed(2)}`;
-      el.tempLive.style.color = `rgb(${r}, ${g}, ${b})`;
-      el.tempRegime.textContent = mA.regimeLabel || '';
-      const baseSym = state.annealBasis === 'bfs' ? 'd' : 'g';
-      el.tempFormula.textContent = `${T.toFixed(2)}${baseSym} + ${(1 - T).toFixed(2)}h`;
-      el.tempPin.style.left = `${(T * 100).toFixed(1)}%`;
-    }
+  // Update each racer card
+  for (const slot of state.raceSlots) {
+    const { result: res, replayer: rep, dom } = slot;
+    if (!res || !rep || !rep.metrics) continue;
+    const m = rep.metrics;
+    const done = rep.currentStep >= rep.totalSteps - 1;
+    const rank = finishRankMap.get(slot.algoId) || null;
+    const isOpt = done && res.found && Number.isFinite(optCost) && Math.abs(res.pathCost - optCost) < 1e-3;
 
-    // Neuromodulator DA / 5-HT Photometry Gauges (DA / 5-HT Lab)
-    if (state.mode === 'neuro' && typeof mA.da === 'number' && typeof mA.ser === 'number') {
-      el.neuroDALive.textContent = mA.da.toFixed(2);
-      el.neuroSerLive.textContent = mA.ser.toFixed(2);
-      el.neuroBarDA.style.width = `${(mA.da * 100).toFixed(1)}%`;
-      el.neuroBarSer.style.width = `${(mA.ser * 100).toFixed(1)}%`;
-      const gDrive = 0.08 + 1.55 * mA.ser;
-      const hDrive = 0.08 + 1.55 * mA.da;
-      const wG = gDrive / (gDrive + hDrive);
-      el.neuroWeightsLive.textContent = `${wG.toFixed(2)}g + ${(1 - wG).toFixed(2)}h`;
-      el.neuroRegimeLive.textContent = mA.regimeLabel || '';
-      const dStr = typeof mA.delta === 'number' ? mA.delta.toFixed(1) : '0.0';
-      el.neuroDeltaLive.textContent = `delta ${dStr}`;
-    }
+    dom.card.classList.toggle('is-finished', done && res.found);
+    dom.card.classList.toggle('is-optimal', isOpt);
 
-    // Memory Meter
-    el.memLive.textContent = String(mA.currentMemory);
-    el.memPeak.textContent = String(mA.peakMemory);
-    el.memFrontier.textContent = String(mA.frontierSize);
-    el.memReached.textContent = String(mA.reachedSize);
-    el.memCapacity.textContent = String(gridSize);
+    dom.rankPill.textContent = rank ? `#${rank}` : done ? '--' : '...';
+    dom.rankPill.className = `rank-pill${rank && rank <= 3 ? ` rank-${rank}` : ''}`;
 
-    const closedCount = Math.max(0, mA.currentMemory - mA.frontierSize);
-    const frontierCount = Math.min(mA.currentMemory, mA.frontierSize);
-    const reachedPct = Math.min(100, (closedCount / gridSize) * 100);
-    const frontierPct = Math.min(100 - reachedPct, (frontierCount / gridSize) * 100);
-    const peakPct = Math.min(100, (mA.peakMemory / gridSize) * 100);
-
-    el.barReached.style.width = `${reachedPct.toFixed(1)}%`;
-    el.barFrontier.style.width = `${frontierPct.toFixed(1)}%`;
-    el.barPeakPin.style.left = `${peakPct.toFixed(1)}%`;
-
-    const hasResets = res.trace.memoryHistory.some((h) => h.isReset);
-    if (state.mode === 'neuro') {
-      el.sparkNote.textContent = 'green = DA, violet = 5-HT';
-      el.sparkNote.classList.remove('is-hidden');
-    } else if (state.mode === 'anneal') {
-      el.sparkNote.textContent =
-        state.annealDriver === 'time' ? 'orange->cyan = T(step)' : 'dashed = RAM budget, color = T';
-      el.sparkNote.classList.remove('is-hidden');
-    } else {
-      el.sparkNote.textContent = 'gold ticks = memory reset';
-      el.sparkNote.classList.toggle('is-hidden', !hasResets);
-    }
-
-    renderMemorySparkline(el.memorySparkline, res.trace.memoryHistory, rep.currentStep, null, {
-      ramBudgetLine:
-        state.mode === 'anneal' && (state.annealDriver === 'memory' || state.annealDriver === 'hybrid')
-          ? state.annealMemoryBudget
-          : null,
-    });
-
-    // Timer & Telemetry
-    el.playbackTimer.textContent = formatTimer(state.playbackElapsedMs);
-    el.cpuTimer.textContent = `${res.computeTimeMs.toFixed(2)} ms`;
-    el.statExpanded.textContent = String(mA.expanded);
-    el.statGenerated.textContent = String(mA.generated);
-
-    const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
-    el.statOptimal.textContent = Number.isFinite(optCost) ? optCost.toFixed(1) : '-';
-
-    if (atEnd) {
-      if (res.found) {
-        el.statCost.textContent = res.pathCost.toFixed(1);
-        el.statSteps.textContent = String(res.pathSteps);
-        const diff = res.pathCost - optCost;
-        if (Math.abs(diff) < 1e-3) {
-          el.optimalityPill.textContent = 'Optimal';
-          el.optimalityPill.className = 'pill-badge badge-ok';
-        } else {
-          const pct = Math.round((diff / optCost) * 100);
-          el.optimalityPill.textContent = `+${pct}% Suboptimal`;
-          el.optimalityPill.className = 'pill-badge badge-warn';
-        }
-      } else if (res.cutoff) {
-        el.statCost.textContent = 'Cutoff';
-        el.statSteps.textContent = '-';
-        el.optimalityPill.textContent = `Cutoff (L=${state.depthLimit})`;
-        el.optimalityPill.className = 'pill-badge badge-warn';
-      } else if (res.stepLimitHit) {
-        el.statCost.textContent = 'Cap';
-        el.statSteps.textContent = '-';
-        el.optimalityPill.textContent = 'Step Cap Hit';
-        el.optimalityPill.className = 'pill-badge badge-danger';
+    if (done) {
+      if (!res.found) {
+        dom.statusEl.textContent = res.cutoff ? `Cutoff L=${state.depthLimit}` : 'Stopped';
+        dom.statusEl.className = 'racer-status is-sub';
+      } else if (isOpt) {
+        dom.statusEl.textContent = `Opt ${res.pathCost.toFixed(1)}`;
+        dom.statusEl.className = 'racer-status is-opt';
       } else {
-        el.statCost.textContent = 'None';
-        el.statSteps.textContent = '-';
-        el.optimalityPill.textContent = 'Unreachable';
-        el.optimalityPill.className = 'pill-badge badge-danger';
+        const pct = Math.round(((res.pathCost - optCost) / optCost) * 100);
+        dom.statusEl.textContent = `+${pct}% (${res.pathCost.toFixed(1)})`;
+        dom.statusEl.className = 'racer-status is-sub';
       }
     } else {
-      el.statCost.textContent = mA.currentCost > 0 ? mA.currentCost.toFixed(1) : '0.0';
-      el.statSteps.textContent = '-';
-      el.optimalityPill.textContent = state.playing ? 'Scouting' : 'Paused';
-      el.optimalityPill.className = 'pill-badge';
+      dom.statusEl.textContent = `Step ${rep.currentStep + 1}`;
+      dom.statusEl.className = 'racer-status';
     }
 
-    if (typeof mA.da === 'number' && typeof mA.ser === 'number') {
-      el.statExtraLabel.textContent = 'Ratio w_h / w_g';
-      el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
-        ? `${mA.effectiveWeight.toFixed(2)}x`
-        : 'INF';
-    } else if (typeof mA.temperature === 'number') {
-      el.statExtraLabel.textContent = 'Effective W_h/W_e';
-      el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
-        ? mA.effectiveWeight.toFixed(2)
-        : 'INF (Greedy)';
-    } else if (mA.bound !== null && mA.bound !== undefined) {
-      el.statExtraLabel.textContent = mA.iteration ? `Wave #${mA.iteration} Bound` : 'Active Bound';
-      el.statExtra.textContent = Number.isFinite(mA.bound) ? mA.bound.toFixed(1) : 'INF';
+    // Mini overlay badge for Annealing / DA-5HT / Iterative bounds
+    if (typeof m.da === 'number' && typeof m.ser === 'number') {
+      const [r, g, b] = neuromodRGB(m.da, m.ser);
+      dom.miniPill.textContent = `DA ${m.da.toFixed(2)} / 5HT ${m.ser.toFixed(2)}`;
+      dom.miniPill.style.color = `rgb(${r}, ${g}, ${b})`;
+      dom.miniPill.classList.remove('is-hidden');
+    } else if (typeof m.temperature === 'number') {
+      const [r, g, b] = thermalRGB(m.temperature);
+      dom.miniPill.textContent = `T = ${m.temperature.toFixed(2)}`;
+      dom.miniPill.style.color = `rgb(${r}, ${g}, ${b})`;
+      dom.miniPill.classList.remove('is-hidden');
+    } else if (m.iteration !== null && m.iteration !== undefined) {
+      dom.miniPill.textContent = `Wave #${m.iteration}`;
+      dom.miniPill.style.color = '#f8d884';
+      dom.miniPill.classList.remove('is-hidden');
     } else {
-      el.statExtraLabel.textContent = 'Frontier Size';
-      el.statExtra.textContent = String(mA.frontierSize);
+      dom.miniPill.classList.add('is-hidden');
+    }
+
+    const closed = Math.max(0, m.currentMemory - m.frontierSize);
+    const front = Math.min(m.currentMemory, m.frontierSize);
+    const rPct = Math.min(100, (closed / gridSize) * 100);
+    const fPct = Math.min(100 - rPct, (front / gridSize) * 100);
+    dom.barReached.style.width = `${rPct.toFixed(1)}%`;
+    dom.barFrontier.style.width = `${fPct.toFixed(1)}%`;
+
+    renderMemorySparkline(dom.spark, res.trace.memoryHistory, rep.currentStep, sharedPeak);
+
+    dom.expEl.textContent = String(m.expanded);
+    dom.ramEl.textContent = String(m.peakMemory);
+    dom.costEl.textContent = done ? (res.found ? res.pathCost.toFixed(1) : 'None') : m.currentCost.toFixed(1);
+    dom.cpuEl.textContent = `${res.computeTimeMs.toFixed(1)}ms`;
+  }
+
+  // Build live sortable leaderboard rows
+  const entries = state.raceSlots
+    .filter((s) => s.result && s.replayer && s.replayer.metrics)
+    .map((s) => {
+      const m = s.replayer.metrics;
+      const done = s.replayer.currentStep >= s.replayer.totalSteps - 1;
+      const solvedNow = done && s.result.found;
+      return {
+        slot: s,
+        algo: s.algo,
+        res: s.result,
+        m,
+        done,
+        solvedNow,
+        finishStep: solvedNow ? s.replayer.totalSteps : Infinity,
+        cost: solvedNow ? s.result.pathCost : Infinity,
+        expanded: m.expanded,
+        peakMem: m.peakMemory,
+        cpu: s.result.computeTimeMs,
+      };
+    });
+
+  const bestExp = Math.min(...entries.filter((e) => e.solvedNow).map((e) => e.expanded), Infinity);
+  const bestMem = Math.min(...entries.filter((e) => e.solvedNow).map((e) => e.peakMem), Infinity);
+  const bestCpu = Math.min(...entries.filter((e) => e.solvedNow).map((e) => e.cpu), Infinity);
+
+  entries.sort((a, b) => {
+    if (state.raceSortBy === 'cost') {
+      if (a.cost !== b.cost) return a.cost - b.cost;
+      return a.expanded - b.expanded;
+    }
+    if (state.raceSortBy === 'expanded') {
+      if (a.solvedNow !== b.solvedNow) return a.solvedNow ? -1 : 1;
+      return a.expanded - b.expanded;
+    }
+    if (state.raceSortBy === 'memory') {
+      if (a.solvedNow !== b.solvedNow) return a.solvedNow ? -1 : 1;
+      return a.peakMem - b.peakMem;
+    }
+    if (state.raceSortBy === 'cpu') {
+      if (a.solvedNow !== b.solvedNow) return a.solvedNow ? -1 : 1;
+      return a.cpu - b.cpu;
+    }
+    // Default: finish order
+    if (a.finishStep !== b.finishStep) return a.finishStep - b.finishStep;
+    return a.cost - b.cost || a.expanded - b.expanded;
+  });
+
+  el.raceLeaderboardBody.innerHTML = '';
+  entries.forEach((e, idx) => {
+    const tr = document.createElement('tr');
+    const isOpt = e.solvedNow && Number.isFinite(optCost) && Math.abs(e.cost - optCost) < 1e-3;
+
+    let statusText = 'Scouting';
+    let statusCls = '';
+    let vsText = '-';
+    let vsCls = '';
+    if (e.done) {
+      if (!e.res.found) {
+        statusText = e.res.cutoff ? `Cutoff (L=${state.depthLimit})` : 'Stopped';
+        statusCls = 'bench-sub';
+      } else if (isOpt) {
+        statusText = 'Optimal';
+        statusCls = 'bench-opt';
+        vsText = 'Opt';
+        vsCls = 'bench-opt';
+      } else {
+        const pct = Math.round(((e.cost - optCost) / optCost) * 100);
+        statusText = 'Finished';
+        vsText = `+${pct}%`;
+        vsCls = 'bench-sub';
+      }
+    } else {
+      const pctDone = Math.round(((e.slot.replayer.currentStep + 1) / Math.max(1, e.slot.replayer.totalSteps)) * 100);
+      statusText = `Scouting ${pctDone}%`;
+    }
+
+    const famCls =
+      e.algo.category === 'DA / 5-HT'
+        ? 'lb-fam lb-fam-neuro'
+        : e.algo.category === 'Hybrid'
+          ? 'lb-fam lb-fam-hybrid'
+          : 'lb-fam';
+
+    tr.innerHTML = `
+      <td>#${idx + 1}</td>
+      <td>${e.algo.name}</td>
+      <td><span class="${famCls}">${e.algo.category}</span></td>
+      <td class="${statusCls}">${statusText}</td>
+      <td class="${e.solvedNow && e.expanded === bestExp ? 'lb-best' : ''}">${e.expanded}</td>
+      <td class="${e.solvedNow && e.peakMem === bestMem ? 'lb-best' : ''}">${e.peakMem}</td>
+      <td class="${isOpt ? 'bench-opt' : ''}">${e.solvedNow ? e.cost.toFixed(1) : e.m.currentCost.toFixed(1)}</td>
+      <td class="${vsCls}">${vsText}</td>
+      <td>${e.solvedNow ? e.res.pathSteps : '-'}</td>
+      <td class="${e.solvedNow && e.cpu === bestCpu ? 'lb-best' : ''}">${e.cpu.toFixed(2)}</td>
+    `;
+    el.raceLeaderboardBody.appendChild(tr);
+  });
+}
+
+function updateTelemetry() {
+  if (state.mode === 'race') {
+    updateRaceArenaTelemetry();
+    return;
+  }
+
+  const gridSize = state.grid ? state.grid.size : 704;
+  const res = state.resultA;
+  const rep = state.replayerA;
+  const mA = rep ? rep.metrics : null;
+  if (!res || !rep || !mA) return;
+
+  el.statusPillA.textContent = mA.statusText || 'Exploring...';
+  updateBoundPill(el.boundPillA, mA);
+
+  const atEnd = rep.currentStep >= rep.totalSteps - 1;
+
+  // Thermal Gauge (Annealing Lab)
+  if (state.mode === 'anneal' && typeof mA.temperature === 'number') {
+    const T = mA.temperature;
+    const [r, g, b] = thermalRGB(T);
+    el.tempLive.textContent = `T = ${T.toFixed(2)}`;
+    el.tempLive.style.color = `rgb(${r}, ${g}, ${b})`;
+    el.tempRegime.textContent = mA.regimeLabel || '';
+    const baseSym = state.annealBasis === 'bfs' ? 'd' : 'g';
+    el.tempFormula.textContent = `${T.toFixed(2)}${baseSym} + ${(1 - T).toFixed(2)}h`;
+    el.tempPin.style.left = `${(T * 100).toFixed(1)}%`;
+  }
+
+  // Neuromodulator DA / 5-HT Photometry Gauges (DA / 5-HT Lab)
+  if (state.mode === 'neuro' && typeof mA.da === 'number' && typeof mA.ser === 'number') {
+    el.neuroDALive.textContent = mA.da.toFixed(2);
+    el.neuroSerLive.textContent = mA.ser.toFixed(2);
+    el.neuroBarDA.style.width = `${(mA.da * 100).toFixed(1)}%`;
+    el.neuroBarSer.style.width = `${(mA.ser * 100).toFixed(1)}%`;
+    const gDrive = 0.08 + 1.55 * mA.ser;
+    const hDrive = 0.08 + 1.55 * mA.da;
+    const wG = gDrive / (gDrive + hDrive);
+    el.neuroWeightsLive.textContent = `${wG.toFixed(2)}g + ${(1 - wG).toFixed(2)}h`;
+    el.neuroRegimeLive.textContent = mA.regimeLabel || '';
+    const dStr = typeof mA.delta === 'number' ? mA.delta.toFixed(1) : '0.0';
+    el.neuroDeltaLive.textContent = `delta ${dStr}`;
+  }
+
+  // Memory Meter
+  el.memLive.textContent = String(mA.currentMemory);
+  el.memPeak.textContent = String(mA.peakMemory);
+  el.memFrontier.textContent = String(mA.frontierSize);
+  el.memReached.textContent = String(mA.reachedSize);
+  el.memCapacity.textContent = String(gridSize);
+
+  const closedCount = Math.max(0, mA.currentMemory - mA.frontierSize);
+  const frontierCount = Math.min(mA.currentMemory, mA.frontierSize);
+  const reachedPct = Math.min(100, (closedCount / gridSize) * 100);
+  const frontierPct = Math.min(100 - reachedPct, (frontierCount / gridSize) * 100);
+  const peakPct = Math.min(100, (mA.peakMemory / gridSize) * 100);
+
+  el.barReached.style.width = `${reachedPct.toFixed(1)}%`;
+  el.barFrontier.style.width = `${frontierPct.toFixed(1)}%`;
+  el.barPeakPin.style.left = `${peakPct.toFixed(1)}%`;
+
+  const hasResets = res.trace.memoryHistory.some((h) => h.isReset);
+  if (state.mode === 'neuro') {
+    el.sparkNote.textContent = 'green = DA, violet = 5-HT';
+    el.sparkNote.classList.remove('is-hidden');
+  } else if (state.mode === 'anneal') {
+    el.sparkNote.textContent =
+      state.annealDriver === 'time' ? 'orange->cyan = T(step)' : 'dashed = RAM budget, color = T';
+    el.sparkNote.classList.remove('is-hidden');
+  } else {
+    el.sparkNote.textContent = 'gold ticks = memory reset';
+    el.sparkNote.classList.toggle('is-hidden', !hasResets);
+  }
+
+  renderMemorySparkline(el.memorySparkline, res.trace.memoryHistory, rep.currentStep, null, {
+    ramBudgetLine:
+      state.mode === 'anneal' && (state.annealDriver === 'memory' || state.annealDriver === 'hybrid')
+        ? state.annealMemoryBudget
+        : null,
+  });
+
+  // Timer & Telemetry
+  el.playbackTimer.textContent = formatTimer(state.playbackElapsedMs);
+  el.cpuTimer.textContent = `${res.computeTimeMs.toFixed(2)} ms`;
+  el.statExpanded.textContent = String(mA.expanded);
+  el.statGenerated.textContent = String(mA.generated);
+
+  const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
+  el.statOptimal.textContent = Number.isFinite(optCost) ? optCost.toFixed(1) : '-';
+
+  if (atEnd) {
+    if (res.found) {
+      el.statCost.textContent = res.pathCost.toFixed(1);
+      el.statSteps.textContent = String(res.pathSteps);
+      const diff = res.pathCost - optCost;
+      if (Math.abs(diff) < 1e-3) {
+        el.optimalityPill.textContent = 'Optimal';
+        el.optimalityPill.className = 'pill-badge badge-ok';
+      } else {
+        const pct = Math.round((diff / optCost) * 100);
+        el.optimalityPill.textContent = `+${pct}% Suboptimal`;
+        el.optimalityPill.className = 'pill-badge badge-warn';
+      }
+    } else if (res.cutoff) {
+      el.statCost.textContent = 'Cutoff';
+      el.statSteps.textContent = '-';
+      el.optimalityPill.textContent = `Cutoff (L=${state.depthLimit})`;
+      el.optimalityPill.className = 'pill-badge badge-warn';
+    } else if (res.stepLimitHit) {
+      el.statCost.textContent = 'Cap';
+      el.statSteps.textContent = '-';
+      el.optimalityPill.textContent = 'Step Cap Hit';
+      el.optimalityPill.className = 'pill-badge badge-danger';
+    } else {
+      el.statCost.textContent = 'None';
+      el.statSteps.textContent = '-';
+      el.optimalityPill.textContent = 'Unreachable';
+      el.optimalityPill.className = 'pill-badge badge-danger';
     }
   } else {
-    // Race mode dual telemetry with shared Y-scale sparklines
-    const mB = state.replayerB ? state.replayerB.metrics : null;
-    if (mB) {
-      el.statusPillB.textContent = mB.statusText || 'Exploring...';
-      updateBoundPill(el.boundPillB, mB);
-    }
+    el.statCost.textContent = mA.currentCost > 0 ? mA.currentCost.toFixed(1) : '0.0';
+    el.statSteps.textContent = '-';
+    el.optimalityPill.textContent = state.playing ? 'Scouting' : 'Paused';
+    el.optimalityPill.className = 'pill-badge';
+  }
 
-    const sharedPeak = Math.max(
-      state.resultA ? state.resultA.peakMemory : 10,
-      state.resultB ? state.resultB.peakMemory : 10,
-      10,
-    );
-
-    const updateRacer = (res, rep, m, refs) => {
-      if (!res || !rep || !m) return;
-      const done = rep.currentStep >= rep.totalSteps - 1;
-      refs.mem.textContent = String(m.currentMemory);
-      refs.peak.textContent = String(m.peakMemory);
-
-      const closed = Math.max(0, m.currentMemory - m.frontierSize);
-      const front = Math.min(m.currentMemory, m.frontierSize);
-      const rPct = Math.min(100, (closed / gridSize) * 100);
-      const fPct = Math.min(100 - rPct, (front / gridSize) * 100);
-      refs.barReached.style.width = `${rPct.toFixed(1)}%`;
-      refs.barFrontier.style.width = `${fPct.toFixed(1)}%`;
-
-      renderMemorySparkline(refs.spark, res.trace.memoryHistory, rep.currentStep, sharedPeak);
-
-      refs.exp.textContent = String(m.expanded);
-      refs.cost.textContent = done ? (res.found ? res.pathCost.toFixed(1) : 'None') : m.currentCost.toFixed(1);
-      refs.steps.textContent = done && res.found ? String(res.pathSteps) : '-';
-      refs.cpu.textContent = `${res.computeTimeMs.toFixed(2)} ms`;
-
-      if (done) {
-        if (!res.found) {
-          refs.status.textContent = res.cutoff ? 'Cutoff' : 'Stopped';
-        } else if (state.baseline && Math.abs(res.pathCost - state.baseline.cost) < 1e-3) {
-          refs.status.textContent = `Optimal (${res.pathCost.toFixed(1)})`;
-        } else {
-          const pct = Math.round(((res.pathCost - state.baseline.cost) / state.baseline.cost) * 100);
-          refs.status.textContent = `+${pct}% Cost (${res.pathCost.toFixed(1)})`;
-        }
-      } else {
-        refs.status.textContent = `Step ${rep.currentStep + 1}`;
-      }
-    };
-
-    updateRacer(state.resultA, state.replayerA, mA, {
-      mem: el.raceMemA,
-      peak: el.racePeakA,
-      barReached: el.raceBarReachedA,
-      barFrontier: el.raceBarFrontierA,
-      spark: el.raceSparkA,
-      exp: el.raceExpA,
-      cost: el.raceCostA,
-      steps: el.raceStepsA,
-      cpu: el.raceCpuA,
-      status: el.raceStatusA,
-    });
-
-    updateRacer(state.resultB, state.replayerB, mB, {
-      mem: el.raceMemB,
-      peak: el.racePeakB,
-      barReached: el.raceBarReachedB,
-      barFrontier: el.raceBarFrontierB,
-      spark: el.raceSparkB,
-      exp: el.raceExpB,
-      cost: el.raceCostB,
-      steps: el.raceStepsB,
-      cpu: el.raceCpuB,
-      status: el.raceStatusB,
-    });
-
-    if (state.resultA && state.resultB) {
-      const a = state.resultA;
-      const b = state.resultB;
-      const nameA = getAlgorithm(state.algoA).shortName;
-      const nameB = getAlgorithm(state.algoB).shortName;
-      const doneBoth = state.currentStep >= state.maxSteps - 1;
-      if (doneBoth && a.found && b.found) {
-        const expDiff = a.nodesExpanded === b.nodesExpanded
-          ? 'tied on expansions'
-          : a.nodesExpanded < b.nodesExpanded
-            ? `${nameA} expanded ${Math.round(((b.nodesExpanded - a.nodesExpanded) / b.nodesExpanded) * 100)}% fewer nodes`
-            : `${nameB} expanded ${Math.round(((a.nodesExpanded - b.nodesExpanded) / a.nodesExpanded) * 100)}% fewer nodes`;
-        const memDiff = a.peakMemory === b.peakMemory
-          ? 'same peak RAM'
-          : a.peakMemory < b.peakMemory
-            ? `${nameA} used ${Math.round(((b.peakMemory - a.peakMemory) / b.peakMemory) * 100)}% less peak RAM (${a.peakMemory} vs ${b.peakMemory})`
-            : `${nameB} used ${Math.round(((a.peakMemory - b.peakMemory) / a.peakMemory) * 100)}% less peak RAM (${b.peakMemory} vs ${a.peakMemory})`;
-        const costNote = Math.abs(a.pathCost - b.pathCost) < 1e-3
-          ? `Both matched exact cost ${a.pathCost.toFixed(1)}.`
-          : a.pathCost < b.pathCost
-            ? `${nameA} found a cheaper route (${a.pathCost.toFixed(1)} vs ${b.pathCost.toFixed(1)}).`
-            : `${nameB} found a cheaper route (${b.pathCost.toFixed(1)} vs ${a.pathCost.toFixed(1)}).`;
-        el.raceVerdictText.textContent = `${costNote} ${expDiff}; ${memDiff}.`;
-      } else {
-        el.raceVerdictText.textContent = `Racing ${nameA} vs ${nameB} on the same terrain. Both sparklines share the same RAM scale (max ${sharedPeak} nodes).`;
-      }
-    }
+  if (typeof mA.da === 'number' && typeof mA.ser === 'number') {
+    el.statExtraLabel.textContent = 'Ratio w_h / w_g';
+    el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
+      ? `${mA.effectiveWeight.toFixed(2)}x`
+      : 'INF';
+  } else if (typeof mA.temperature === 'number') {
+    el.statExtraLabel.textContent = 'Effective W_h/W_e';
+    el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
+      ? mA.effectiveWeight.toFixed(2)
+      : 'INF (Greedy)';
+  } else if (mA.bound !== null && mA.bound !== undefined) {
+    el.statExtraLabel.textContent = mA.iteration ? `Wave #${mA.iteration} Bound` : 'Active Bound';
+    el.statExtra.textContent = Number.isFinite(mA.bound) ? mA.bound.toFixed(1) : 'INF';
+  } else {
+    el.statExtraLabel.textContent = 'Frontier Size';
+    el.statExtra.textContent = String(mA.frontierSize);
   }
 }
 
@@ -1266,24 +1579,6 @@ function selectSingleAlgorithm(algoId) {
   } else {
     recomputeSearches({ autoPlay: true });
   }
-}
-
-function applyMatchup(index) {
-  const m = CLASSIC_MATCHUPS[index];
-  if (!m) return;
-  state.algoA = m.algoA;
-  state.algoB = m.algoB;
-  if (m.timeBudget) {
-    state.annealDriver = 'time';
-    state.annealTimeBudget = m.timeBudget;
-  }
-  state.loopGuardManual = false;
-
-  document.querySelectorAll('#matchup-pills .matchup-pill').forEach((btn) => {
-    btn.classList.toggle('is-active', Number(btn.dataset.matchup) === index);
-  });
-
-  loadTerrain(m.terrain, { autoRun: true });
 }
 
 function applyAnnealPreset(index) {
@@ -1338,8 +1633,8 @@ function setMode(nextMode) {
 
   if (nextMode === 'race') {
     requestAnimationFrame(() => {
-      rendererA.resize();
-      rendererB.resize();
+      rendererA.ensureTerrainBuilt();
+      rebuildRaceArenaDOM();
       recomputeSearches({ autoPlay: true });
     });
   } else if (nextMode === 'anneal') {
@@ -1384,36 +1679,28 @@ function applyBrushAt(tile) {
   }
   if (changed) {
     rendererA.markTerrainDirty();
-    rendererB.markTerrainDirty();
+    rendererA.ensureTerrainBuilt();
     recomputeSearches({ autoPlay: false, keepStep: false });
   }
   return changed;
 }
 
-function bindCanvasEvents(canvas, renderer, side) {
-  const setHover = (idx) => {
-    if (side === 'a') {
-      state.hoveredIdxA = idx;
-      updateHoverInspector(el.hoverPillA, state.replayerA, idx);
-    } else {
-      state.hoveredIdxB = idx;
-      updateHoverInspector(el.hoverPillB, state.replayerB, idx);
-    }
-  };
-
+function bindPrimaryCanvasEvents() {
+  const canvas = el.canvasA;
   canvas.addEventListener('pointerdown', (e) => {
     if (state.brush === 'inspect') return;
     canvas.setPointerCapture(e.pointerId);
     state.isPainting = true;
     state.playing = false;
     updatePlayButton();
-    const tile = renderer.clientToTile(e.clientX, e.clientY);
+    const tile = rendererA.clientToTile(e.clientX, e.clientY);
     applyBrushAt(tile);
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    const tile = renderer.clientToTile(e.clientX, e.clientY);
-    setHover(tile ? tile.idx : -1);
+    const tile = rendererA.clientToTile(e.clientX, e.clientY);
+    state.hoveredIdxA = tile ? tile.idx : -1;
+    updateHoverInspector(el.hoverPillA, state.replayerA, state.hoveredIdxA);
     if (state.isPainting && tile) {
       applyBrushAt(tile);
     }
@@ -1425,7 +1712,37 @@ function bindCanvasEvents(canvas, renderer, side) {
 
   canvas.addEventListener('pointerleave', () => {
     state.isPainting = false;
-    setHover(-1);
+    state.hoveredIdxA = -1;
+    updateHoverInspector(el.hoverPillA, state.replayerA, -1);
+  });
+}
+
+function bindRaceCanvasEvents(canvas, slot) {
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state.brush === 'inspect') return;
+    canvas.setPointerCapture(e.pointerId);
+    state.isPainting = true;
+    state.playing = false;
+    updatePlayButton();
+    const tile = slot.renderer.clientToTile(e.clientX, e.clientY);
+    applyBrushAt(tile);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const tile = slot.renderer.clientToTile(e.clientX, e.clientY);
+    slot.hoveredIdx = tile ? tile.idx : -1;
+    if (state.isPainting && tile) {
+      applyBrushAt(tile);
+    }
+  });
+
+  canvas.addEventListener('pointerup', () => {
+    state.isPainting = false;
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    state.isPainting = false;
+    slot.hoveredIdx = -1;
   });
 }
 
@@ -1462,6 +1779,7 @@ function bindEvents() {
   el.terrainSelect.addEventListener('change', (e) => {
     state.loopGuardManual = false;
     state.activeAnnealPreset = -1;
+    state.activeNeuroPreset = -1;
     loadTerrain(e.target.value, { autoRun: true });
   });
 
@@ -1507,6 +1825,28 @@ function bindEvents() {
     state.loopGuard = e.target.checked;
     state.loopGuardManual = true;
     recomputeSearches({ autoPlay: true });
+  });
+
+  // Race Arena bulk roster actions & leaderboard sort
+  el.btnRaceAll.addEventListener('click', () => {
+    setRaceLineup(ALL_ALGO_IDS, { presetIndex: 0, speedSlider: 68 });
+  });
+  el.btnRaceBF.addEventListener('click', () => {
+    setRaceLineup(RACE_LINEUPS[1].algos, { presetIndex: 1, speedSlider: 52 });
+  });
+  el.btnRaceNeuro.addEventListener('click', () => {
+    setRaceLineup(RACE_LINEUPS[2].algos, { presetIndex: 2, speedSlider: 48 });
+  });
+  el.btnRacePair.addEventListener('click', () => {
+    setRaceLineup(state.raceLineup.slice(0, 2), { presetIndex: -1 });
+  });
+
+  document.querySelectorAll('#race-sort-group .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.raceSortBy = btn.dataset.sort;
+      syncControlsUI();
+      updateRaceArenaTelemetry();
+    });
   });
 
   // Annealing Lab controls
@@ -1580,7 +1920,6 @@ function bindEvents() {
     recomputeSearches({ autoPlay: true });
   });
 
-  // Clickable Budget Sweep Pareto Chart
   el.sweepChart.addEventListener('click', (e) => {
     if (!state.sweepHitPoints || state.sweepHitPoints.length === 0) return;
     const rect = el.sweepChart.getBoundingClientRect();
@@ -1662,19 +2001,6 @@ function bindEvents() {
     }
   });
 
-  // Race algorithm selectors
-  el.raceAlgoA.addEventListener('change', (e) => {
-    state.algoA = e.target.value;
-    document.querySelectorAll('#matchup-pills .matchup-pill').forEach((b) => b.classList.remove('is-active'));
-    recomputeSearches({ autoPlay: true });
-  });
-
-  el.raceAlgoB.addEventListener('change', (e) => {
-    state.algoB = e.target.value;
-    document.querySelectorAll('#matchup-pills .matchup-pill').forEach((b) => b.classList.remove('is-active'));
-    recomputeSearches({ autoPlay: true });
-  });
-
   // Transport controls
   el.btnPlay.addEventListener('click', () => {
     if (state.currentStep >= state.maxSteps - 1) {
@@ -1733,9 +2059,7 @@ function bindEvents() {
     });
   });
 
-  // Canvas interactions
-  bindCanvasEvents(el.canvasA, rendererA, 'a');
-  bindCanvasEvents(el.canvasB, rendererB, 'b');
+  bindPrimaryCanvasEvents();
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
@@ -1762,7 +2086,12 @@ function bindEvents() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       rendererA.resize();
-      if (state.mode === 'race') rendererB.resize();
+      if (state.mode === 'race') {
+        rendererA.ensureTerrainBuilt();
+        for (const slot of state.raceSlots) {
+          slot.renderer.resize();
+        }
+      }
       updateTelemetry();
       if (state.mode === 'anneal') updateAnnealAnalytics();
       if (state.mode === 'neuro') updateNeuroAnalytics();
@@ -1795,36 +2124,39 @@ function tick(now) {
     }
   }
 
-  const algoA = getAlgorithm(
-    state.mode === 'neuro'
-      ? 'neuromod'
-      : state.mode === 'anneal'
-        ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
-        : state.algoA,
-  );
-  rendererA.render({
-    replayer: state.replayerA,
-    result: state.resultA,
-    fogOfWar: state.fogOfWar,
-    showGrid: state.showGrid,
-    showGoalPin: state.showGoalPin,
-    heatmap: state.heatmap,
-    usesHeuristic: algoA.usesHeuristic,
-    hoveredIdx: state.hoveredIdxA,
-    dt: rawDt,
-  });
-
-  if (state.mode === 'race' && state.replayerB) {
-    const algoB = getAlgorithm(state.algoB);
-    rendererB.render({
-      replayer: state.replayerB,
-      result: state.resultB,
+  if (state.mode === 'race') {
+    for (let i = 0; i < state.raceSlots.length; i++) {
+      const slot = state.raceSlots[i];
+      if (!slot.replayer) continue;
+      slot.renderer.render({
+        replayer: slot.replayer,
+        result: slot.result,
+        fogOfWar: state.fogOfWar,
+        showGrid: state.showGrid,
+        showGoalPin: state.showGoalPin,
+        heatmap: state.heatmap,
+        usesHeuristic: slot.algo.usesHeuristic,
+        hoveredIdx: slot.hoveredIdx,
+        dt: rawDt,
+      });
+    }
+  } else {
+    const algoA = getAlgorithm(
+      state.mode === 'neuro'
+        ? 'neuromod'
+        : state.mode === 'anneal'
+          ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
+          : state.algoA,
+    );
+    rendererA.render({
+      replayer: state.replayerA,
+      result: state.resultA,
       fogOfWar: state.fogOfWar,
       showGrid: state.showGrid,
       showGoalPin: state.showGoalPin,
       heatmap: state.heatmap,
-      usesHeuristic: algoB.usesHeuristic,
-      hoveredIdx: state.hoveredIdxB,
+      usesHeuristic: algoA.usesHeuristic,
+      hoveredIdx: state.hoveredIdxA,
       dt: rawDt,
     });
   }
