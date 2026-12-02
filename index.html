@@ -28,6 +28,7 @@
         <button type="button" class="mode-btn is-active" data-mode="single" role="tab" aria-selected="true">Explore</button>
         <button type="button" class="mode-btn" data-mode="race" role="tab" aria-selected="false">Race Mode</button>
         <button type="button" class="mode-btn" data-mode="anneal" role="tab" aria-selected="false">Annealing Lab</button>
+        <button type="button" class="mode-btn" data-mode="neuro" role="tab" aria-selected="false">DA / 5-HT Lab</button>
       </div>
 
       <div class="view-toggles">
@@ -75,6 +76,12 @@
     <nav id="anneal-ribbon" class="race-ribbon is-hidden" aria-label="Simulated annealing search presets">
       <span class="group-label">Annealing Presets</span>
       <div class="matchup-pills" id="anneal-preset-pills"></div>
+    </nav>
+
+    <!-- Neuromodulator DA / 5-HT Presets Ribbon -->
+    <nav id="neuro-ribbon" class="race-ribbon is-hidden" aria-label="Dopamine and serotonin search presets">
+      <span class="group-label">DA / 5-HT Presets</span>
+      <div class="matchup-pills" id="neuro-preset-pills"></div>
     </nav>
 
     <!-- Shared Map & Algorithm Controls Bar -->
@@ -258,6 +265,40 @@
             <p class="compat-note">Gold = active schedule cost, dashed violet = opposite direction cost. Click any point to snap to that budget.</p>
           </section>
         </div>
+
+        <!-- Neuromodulator Lab Analytics Deck (Visible in DA / 5-HT Lab under the map) -->
+        <div class="anneal-deck is-hidden" id="neuro-deck">
+          <section class="panel-card" id="neuro-bench-card">
+            <div class="card-header">
+              <h2>Closed-Loop vs. Baselines</h2>
+              <span class="memory-model-tag">Same Terrain</span>
+            </div>
+            <table class="bench-table" aria-label="Comparison across DA/5-HT phenotypes and Best-First baselines">
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Exp</th>
+                  <th>RAM</th>
+                  <th>Cost</th>
+                  <th>vs C*</th>
+                </tr>
+              </thead>
+              <tbody id="neuro-bench-body"></tbody>
+            </table>
+            <p class="compat-note">
+              Progress prediction error delta = (h_parent - h_node) - cost drives live opponent DA (vigor) vs. 5-HT (patience/brake) without a hand-tuned time or RAM budget.
+            </p>
+          </section>
+
+          <section class="panel-card" id="neuro-phase-card">
+            <div class="card-header">
+              <h2>DA x 5-HT Phase Map</h2>
+              <span class="sweep-legend"><i class="leg-dot leg-opt"></i>Opt <i class="leg-dot leg-imp"></i>Trap <i class="leg-ring"></i>RAM</span>
+            </div>
+            <canvas id="neuro-phase-chart" class="phase-canvas" aria-label="Interactive 2D baseline DA vs 5-HT perturbation map"></canvas>
+            <p class="compat-note">Color = cost vs. optimal; circle size = peak RAM. Click any cell to perturb tonic DA and 5-HT baselines.</p>
+          </section>
+        </div>
       </section>
 
       <!-- Secondary Racer Column (Visible ONLY in Race Mode) -->
@@ -331,6 +372,29 @@
               <span>0.0 Exploit (Greedy)</span>
               <span>0.5 A*</span>
               <span>1.0 Explore</span>
+            </div>
+          </div>
+
+          <!-- Live Opponent DA / 5-HT Photometry Gauges (shown in DA / 5-HT Lab) -->
+          <div class="neuro-block is-hidden" id="neuro-block">
+            <div class="neuro-readout-row">
+              <span class="neuro-chip chip-da">DA <strong class="mono" id="neuro-da-live">0.65</strong></span>
+              <span class="neuro-chip chip-ser">5-HT <strong class="mono" id="neuro-ser-live">0.45</strong></span>
+              <span class="thermal-formula mono" id="neuro-weights-live">0.42g + 0.58h</span>
+            </div>
+            <div class="neuro-bars">
+              <div class="neuro-bar-row">
+                <span class="nb-label nb-da">DA</span>
+                <div class="nb-track"><div class="nb-fill-da" id="neuro-bar-da"></div></div>
+              </div>
+              <div class="neuro-bar-row">
+                <span class="nb-label nb-ser">5-HT</span>
+                <div class="nb-track"><div class="nb-fill-ser" id="neuro-bar-ser"></div></div>
+              </div>
+            </div>
+            <div class="neuro-state-line">
+              <span id="neuro-regime-live">Balanced DA / 5-HT (A*)</span>
+              <span class="mono" id="neuro-delta-live">delta 0.0</span>
             </div>
           </div>
 
@@ -499,6 +563,59 @@
                 </div>
               </div>
               <input type="range" id="anneal-noise-slider" min="0" max="2.0" step="0.1" value="0">
+            </div>
+          </div>
+        </section>
+
+        <!-- Neuromodulator DA / 5-HT Controls (DA / 5-HT Lab Only) -->
+        <section class="panel-card neuro-controls-card is-hidden" id="neuro-controls-card">
+          <div class="card-header">
+            <h2>DA / 5-HT Controls</h2>
+            <span class="aima-tag">Closed-Loop</span>
+          </div>
+
+          <div class="anneal-grid">
+            <label class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span class="label-da">Baseline Dopamine (DA vigor / exploit)</span>
+                <strong class="mono" id="neuro-da-val">0.65</strong>
+              </div>
+              <input type="range" id="neuro-da-slider" class="slider-da" min="0.05" max="0.95" step="0.01" value="0.65">
+            </label>
+
+            <label class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span class="label-ser">Baseline Serotonin (5-HT patience / brake)</span>
+                <strong class="mono" id="neuro-ser-val">0.45</strong>
+              </div>
+              <input type="range" id="neuro-ser-slider" class="slider-ser" min="0.05" max="0.95" step="0.01" value="0.45">
+            </label>
+
+            <label class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span>Opponent Reactivity (PE gain)</span>
+                <strong class="mono" id="neuro-react-val">0.90</strong>
+              </div>
+              <input type="range" id="neuro-react-slider" min="0" max="1.5" step="0.05" value="0.90">
+            </label>
+
+            <label class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span>Epistemic Fog-Clearing (Active Inference)</span>
+                <strong class="mono" id="neuro-epi-val">0.30</strong>
+              </div>
+              <input type="range" id="neuro-epi-slider" min="0" max="1.2" step="0.05" value="0.30">
+            </label>
+
+            <div class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span>Low-DA Precision Noise</span>
+                <div class="noise-right">
+                  <strong class="mono" id="neuro-noise-val">0.0</strong>
+                  <button type="button" id="btn-neuro-reroll" class="btn-mini is-hidden">Re-roll</button>
+                </div>
+              </div>
+              <input type="range" id="neuro-noise-slider" min="0" max="1.5" step="0.1" value="0">
             </div>
           </div>
         </section>

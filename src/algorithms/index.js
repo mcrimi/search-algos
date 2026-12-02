@@ -3,6 +3,7 @@ import { runBestFirst } from './best-first.js';
 import { runBidirectional } from './bidirectional.js';
 import { runDFS, runDLS, runIDS } from './dfs-dls-ids.js';
 import { runIDAStar, runRBFS } from './ida-rbfs.js';
+import { runNeuromodSearch } from './neuromod.js';
 
 export const ALGORITHMS = [
   // Uninformed Search (AIMA 4e Section 3.4)
@@ -324,6 +325,31 @@ export const ALGORITHMS = [
       'Starts icy greedy; when trapped inside a concave cliff pocket, rising T thaws the frontier to route around the barrier.',
     run(grid, opts) {
       return runAnnealedBestFirst(grid, { ...opts, direction: 'heat' });
+    },
+  },
+  {
+    id: 'neuromod',
+    name: 'Opponent DA / 5-HT Search',
+    shortName: 'DA / 5-HT',
+    category: 'Hybrid',
+    aimaSection: 'Neuro-Exp',
+    formula: 'G(n) = w_g(5HT)·g + w_h(DA)·h - epi·InfoGain',
+    frontierType: 'Closed-Loop Frontier',
+    timeComplexity: 'Adapts to terrain errors',
+    spaceComplexity: 'Adapts to terrain traps',
+    complete: 'Yes',
+    optimal: 'Near-optimal without tuning budget',
+    usesHeuristic: true,
+    supportsLoopGuard: false,
+    isNeuromod: true,
+    memoryModel: 'graph',
+    signatureTerrain: 'mire-and-road',
+    summary:
+      'Closed-loop opponent neuromodulator search: smooth progress raises Dopamine (vigor/exploitation); cost shocks and wall stalls spike Serotonin (patience/braking) plus Active Inference fog-clearing.',
+    watchFor:
+      'Watch DA and 5-HT spike in opposite directions the moment the scout touches a swamp or concave wall, switching gears with no fixed budget.',
+    run(grid, opts) {
+      return runNeuromodSearch(grid, opts);
     },
   },
 ];

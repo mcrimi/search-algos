@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { runAnnealedBestFirst, runBudgetSweep } from '../algorithms/annealed.js';
 import { ALGORITHMS, computeOptimalBaseline, getAlgorithm } from '../algorithms/index.js';
+import { runNeuromodPhaseMap, runNeuromodSearch } from '../algorithms/neuromod.js';
 import { TraceReplayer } from '../algorithms/trace.js';
 import { computePathCost } from '../grid.js';
 import { buildTerrain, TERRAINS } from '../terrains.js';
@@ -337,4 +338,47 @@ test('Reverse Heat (Exploit -> Explore) warms monotonically and exhibits crossov
   const coolMire = getAlgorithm('annealed').run(mire, { driver: 'time', timeBudget: 140, minTemp: 0.0 });
   const heatMire = getAlgorithm('annealed-heat').run(mire, { driver: 'time', timeBudget: 140, maxTemp: 0.5 });
   assert.ok(coolMire.pathCost < heatMire.pathCost * 0.5, 'Cool beats Heat decisively on Mire & Road at B=140');
+});
+
+test('Closed-loop Opponent DA / 5-HT adapts across terrains, responds to shocks, and sweeps phase map', () => {
+  // 1. Solves every terrain validly with a single untuned baseline
+  for (const t of TERRAINS) {
+    const g = buildTerrain(t.id, 909);
+    const res = getAlgorithm('neuromod').run(g, { allowDiagonal: true, heuristic: 'octile' });
+    assert.ok(res.found, `DA / 5-HT must solve ${t.id}`);
+    assertValidPath(g, res.path, true);
+  }
+
+  // 2. Exact optimal with huge expansion & RAM savings vs A* on Alpine Pass and Twin Outposts
+  for (const tid of ['mountain-pass', 'twin-outposts', 'procedural-frontier']) {
+    const g = buildTerrain(tid, 909);
+    const astar = getAlgorithm('astar').run(g, { allowDiagonal: true, heuristic: 'octile' });
+    const neuro = runNeuromodSearch(g, { allowDiagonal: true, heuristic: 'octile' });
+    assert.ok(Math.abs(neuro.pathCost - astar.pathCost) < 1e-4, `DA/5-HT hits exact optimal on ${tid}`);
+    assert.ok(neuro.nodesExpanded < astar.nodesExpanded, `DA/5-HT expands fewer nodes than A* on ${tid}`);
+    assert.ok(neuro.peakMemory < astar.peakMemory, `DA/5-HT uses less peak RAM than A* on ${tid}`);
+  }
+
+  // 3. Opponent response on Mire & Road: 5-HT rises above baseline and DA dips when encountering the mire
+  const mire = buildTerrain('mire-and-road');
+  const mireNeuro = runNeuromodSearch(mire, { baselineDA: 0.65, baseline5HT: 0.45, reactivity: 0.90 });
+  const hist = mireNeuro.trace.memoryHistory;
+  const max5HT = Math.max(...hist.map((h) => h.ser));
+  const minDA = Math.min(...hist.map((h) => h.da));
+  assert.ok(max5HT > 0.55, `5-HT brake should spike above baseline on Mire (got ${max5HT.toFixed(2)})`);
+  assert.ok(minDA < 0.58, `DA should dip below baseline when encountering mire shocks (got ${minDA.toFixed(2)})`);
+
+  // 4. Perturbation phenotypes behave as predicted
+  const imp = runNeuromodSearch(mire, { baselineDA: 0.94, baseline5HT: 0.08, reactivity: 0.5, epistemicWeight: 0 });
+  assert.ok(imp.pathCost > mireNeuro.pathCost, 'Impulsive (Hi DA / Lo 5-HT) pays higher cost than balanced on Mire');
+
+  const plains = buildTerrain('twin-outposts');
+  const balPlains = runNeuromodSearch(plains);
+  const cautPlains = runNeuromodSearch(plains, { baselineDA: 0.12, baseline5HT: 0.94, reactivity: 0.5, epistemicWeight: 0 });
+  assert.ok(cautPlains.nodesExpanded > balPlains.nodesExpanded * 5, 'Over-cautious (Lo DA / Hi 5-HT) over-explores open plains');
+
+  // 5. 6x6 phase map produces 36 valid cells
+  const phase = runNeuromodPhaseMap(mire);
+  assert.equal(phase.cells.length, 36);
+  assert.ok(phase.cells.every((c) => c.found));
 });

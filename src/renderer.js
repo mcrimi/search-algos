@@ -61,6 +61,29 @@ export function thermalRGB(T) {
   return [r, g, b];
 }
 
+/**
+ * Opponent Neuromodulator color ramp:
+ *   5-HT brake dominant (da < ser)  -> violet-indigo (#9f85ff)
+ *   Balanced DA / 5-HT (da ~ ser)   -> brass gold    (#f8d26b)
+ *   DA vigor dominant   (da > ser)  -> emerald-mint  (#58e3a1)
+ */
+export function neuromodRGB(da, ser) {
+  const balance = clamp((da - ser + 0.7) / 1.4, 0, 1);
+  let r, g, b;
+  if (balance >= 0.5) {
+    const u = (balance - 0.5) * 2;
+    r = Math.round(lerp(248, 88, u));
+    g = Math.round(lerp(210, 227, u));
+    b = Math.round(lerp(107, 161, u));
+  } else {
+    const u = balance * 2;
+    r = Math.round(lerp(159, 248, u));
+    g = Math.round(lerp(133, 210, u));
+    b = Math.round(lerp(255, 107, u));
+  }
+  return [r, g, b];
+}
+
 export class TerrainRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -525,13 +548,16 @@ export class TerrainRenderer {
     }
 
     // 4. Subtle Frontier & Explored accents beneath fog (keeps terrain readable!)
-    const temperature =
-      replayer && replayer.metrics && typeof replayer.metrics.temperature === 'number'
-        ? replayer.metrics.temperature
-        : null;
+    const m = replayer ? replayer.metrics : null;
+    const accentRGB =
+      m && typeof m.temperature === 'number'
+        ? thermalRGB(m.temperature)
+        : m && typeof m.da === 'number' && typeof m.ser === 'number'
+          ? neuromodRGB(m.da, m.ser)
+          : null;
 
     if (cellState) {
-      this._drawFrontierHighlights(ctx, grid, cellState, ts, temperature);
+      this._drawFrontierHighlights(ctx, grid, cellState, ts, accentRGB);
     }
 
     // 5. Warcraft / AoE Soft Fog of War layer!
@@ -578,7 +604,7 @@ export class TerrainRenderer {
         isSecondary: false,
         usesHeuristic,
         targetIdx: grid.goal,
-        temperature,
+        accentRGB,
       });
     }
     if (activeCellB >= 0) {
@@ -586,7 +612,7 @@ export class TerrainRenderer {
         isSecondary: true,
         usesHeuristic: false,
         targetIdx: grid.start,
-        temperature: null,
+        accentRGB: null,
       });
     }
 
@@ -629,10 +655,10 @@ export class TerrainRenderer {
     }
   }
 
-  _drawFrontierHighlights(ctx, grid, cellState, ts, temperature = null) {
+  _drawFrontierHighlights(ctx, grid, cellState, ts, accentRGB = null) {
     const { cols } = grid;
     const pulseAlpha = 0.58 + Math.sin(this._pulse) * 0.18;
-    const thermal = temperature !== null ? thermalRGB(temperature) : null;
+    const thermal = accentRGB;
 
     for (let i = 0; i < grid.size; i++) {
       const st = cellState[i];
@@ -898,7 +924,7 @@ export class TerrainRenderer {
     ctx.restore();
   }
 
-  _drawExplorer(ctx, grid, cellIdx, ts, { isSecondary, usesHeuristic, targetIdx, temperature = null }) {
+  _drawExplorer(ctx, grid, cellIdx, ts, { isSecondary, usesHeuristic, targetIdx, accentRGB = null }) {
     const { x, y } = grid.coords(cellIdx);
     const tx = (x + 0.5) * ts;
     const ty = (y + 0.5) * ts;
@@ -934,8 +960,8 @@ export class TerrainRenderer {
 
     let primaryColor = isSecondary ? '#f47286' : '#f8d068';
     let glowColor = isSecondary ? 'rgba(244, 114, 134, 0.52)' : 'rgba(255, 208, 96, 0.58)';
-    if (!isSecondary && temperature !== null) {
-      const [tr, tg, tb] = thermalRGB(temperature);
+    if (!isSecondary && accentRGB) {
+      const [tr, tg, tb] = accentRGB;
       primaryColor = `rgb(${tr}, ${tg}, ${tb})`;
       glowColor = `rgba(${tr}, ${tg}, ${tb}, 0.65)`;
     }

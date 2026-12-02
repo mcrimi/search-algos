@@ -76,6 +76,10 @@ export class SearchTraceRecorder {
     effectiveWeight = null,
     regimeLabel = null,
     resourceProgress = null,
+    da = null,
+    ser = null,
+    delta = null,
+    epistemicGain = null,
     statusText = '',
     isReset = false,
   }) {
@@ -112,6 +116,10 @@ export class SearchTraceRecorder {
       effectiveWeight,
       regimeLabel,
       resourceProgress,
+      da,
+      ser,
+      delta,
+      epistemicGain,
       statusText,
       isReset,
     };
@@ -132,6 +140,8 @@ export class SearchTraceRecorder {
       frontier: frontierSize,
       reached: reachedSize,
       temperature,
+      da,
+      ser,
       isReset,
     });
 

@@ -159,6 +159,50 @@ export function renderMemorySparkline(
     ctx.fill();
   }
 
+  // Optional Opponent Fiber-Photometry DA (emerald) & 5-HT (violet) curves
+  const hasNeuro = typeof history[0].da === 'number' && typeof history[0].ser === 'number';
+  if (hasNeuro) {
+    const toModY = (v) => padTop + plotH - Math.max(0, Math.min(1, v)) * plotH;
+
+    // Ghost full traces
+    const drawGhost = (key, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = toX(i);
+        const y = toModY(history[i][key]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    };
+    drawGhost('da', 'rgba(88, 227, 161, 0.24)');
+    drawGhost('ser', 'rgba(167, 139, 250, 0.24)');
+
+    // Active traces up to endIdx
+    const drawActive = (key, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      for (let i = 0; i <= endIdx; i++) {
+        const x = toX(i);
+        const y = toModY(history[i][key]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(toX(endIdx), toModY(history[endIdx][key]), 3.0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    drawActive('ser', '#a78bfa');
+    drawActive('da', '#58e3a1');
+  }
+
   // Playhead cursor dot on Memory curve
   const cx = toX(endIdx);
   const cy = toY(history[endIdx].current);
@@ -374,4 +418,115 @@ export function renderSweepChart(
 
   ctx.restore();
   return hitPoints;
+}
+
+/**
+ * Interactive 6x6 2D Perturbation Phase Map across Baseline DA (X) x Baseline 5-HT (Y).
+ * Cell fill = Cost overhead vs optimal (emerald = optimal, gold = near, crimson = impulsive trap).
+ * Inner white/teal circle radius = Peak RAM footprint.
+ * Returns clickable hit rects [{ x, y, w, h, cell }].
+ */
+export function renderNeuromodPhaseMap(canvas, phaseData, { optimalCost, baselineDA, baseline5HT }) {
+  if (!canvas || !phaseData || !phaseData.cells.length) return [];
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = canvas.clientWidth || 300;
+  const cssH = canvas.clientHeight || 132;
+
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const padL = 42;
+  const padR = 10;
+  const padT = 8;
+  const padB = 22;
+  const plotW = Math.max(60, cssW - padL - padR);
+  const plotH = Math.max(60, cssH - padT - padB);
+
+  const n = phaseData.levels.length;
+  const cellW = plotW / n;
+  const cellH = plotH / n;
+
+  let maxRam = 10;
+  for (const c of phaseData.cells) {
+    if (c.peakMemory > maxRam) maxRam = c.peakMemory;
+  }
+
+  let bestCell = null;
+  let bestDist = Infinity;
+  for (const c of phaseData.cells) {
+    const d = Math.hypot(c.baselineDA - baselineDA, c.baseline5HT - baseline5HT);
+    if (d < bestDist) {
+      bestDist = d;
+      bestCell = c;
+    }
+  }
+
+  const costToFill = (cost, found) => {
+    if (!found || !Number.isFinite(optimalCost) || optimalCost <= 0) return 'rgba(40, 44, 54, 0.9)';
+    const overhead = Math.max(0, (cost - optimalCost) / optimalCost);
+    if (overhead < 0.005) return 'rgba(46, 158, 114, 0.78)';     // Exact optimal
+    if (overhead < 0.08) return 'rgba(84, 178, 118, 0.68)';      // Near-optimal (<8%)
+    if (overhead < 0.20) return 'rgba(218, 176, 72, 0.72)';      // Moderate (+8-20%)
+    if (overhead < 0.45) return 'rgba(226, 122, 62, 0.76)';      // High (+20-45%)
+    return 'rgba(216, 74, 88, 0.82)';                             // Impulsive trap (>45%)
+  };
+
+  const hitRects = [];
+  for (const c of phaseData.cells) {
+    // Low 5-HT at bottom, High 5-HT at top (standard Cartesian Y)
+    const x = padL + c.xi * cellW;
+    const y = padT + (n - 1 - c.yi) * cellH;
+    const gap = 1.5;
+
+    ctx.fillStyle = costToFill(c.pathCost, c.found);
+    ctx.fillRect(x + gap, y + gap, cellW - gap * 2, cellH - gap * 2);
+
+    // RAM bubble radius scaled cleanly inside cell
+    const ramFrac = Math.sqrt(Math.max(0.05, c.peakMemory / maxRam));
+    const maxR = Math.min(cellW, cellH) * 0.36;
+    const r = Math.max(2, ramFrac * maxR);
+
+    ctx.fillStyle = 'rgba(11, 16, 24, 0.58)';
+    ctx.strokeStyle = 'rgba(230, 244, 248, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x + cellW / 2, y + cellH / 2, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (c === bestCell) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, cellW - 2, cellH - 2);
+    }
+
+    hitRects.push({ x, y, w: cellW, h: cellH, cell: c });
+  }
+
+  // Axis captions
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#a78bfa';
+  ctx.textAlign = 'right';
+  ctx.fillText('Hi 5HT', padL - 4, padT + 9);
+  ctx.fillText('Lo 5HT', padL - 4, padT + plotH - 2);
+
+  ctx.fillStyle = '#58e3a1';
+  ctx.textAlign = 'left';
+  ctx.fillText('Lo DA', padL, cssH - 6);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#98a2b3';
+  ctx.fillText('Baseline DA (click cell)', padL + plotW / 2, cssH - 6);
+  ctx.fillStyle = '#58e3a1';
+  ctx.textAlign = 'right';
+  ctx.fillText('Hi DA', padL + plotW, cssH - 6);
+
+  ctx.restore();
+  return hitRects;
 }

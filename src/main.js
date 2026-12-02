@@ -1,9 +1,10 @@
 import { runBudgetSweep } from './algorithms/annealed.js';
 import { ALGORITHMS, computeOptimalBaseline, getAlgorithm } from './algorithms/index.js';
+import { runNeuromodPhaseMap, runNeuromodSearch } from './algorithms/neuromod.js';
 import { TraceReplayer } from './algorithms/trace.js';
 import { BIOME_INFO, CELL_STATE, HEURISTICS } from './grid.js';
-import { TerrainRenderer, thermalRGB } from './renderer.js';
-import { renderMemorySparkline, renderSweepChart } from './sparkline.js';
+import { neuromodRGB, TerrainRenderer, thermalRGB } from './renderer.js';
+import { renderMemorySparkline, renderNeuromodPhaseMap, renderSweepChart } from './sparkline.js';
 import { buildTerrain, TERRAINS } from './terrains.js';
 
 const CLASSIC_MATCHUPS = [
@@ -14,8 +15,65 @@ const CLASSIC_MATCHUPS = [
   { label: 'BFS vs IDS', algoA: 'bfs', algoB: 'ids', terrain: 'branching-canyon' },
   { label: 'UCS vs Bidirectional', algoA: 'ucs', algoB: 'bidirectional', terrain: 'twin-outposts' },
   { label: 'Cool vs Heat (Horseshoe)', algoA: 'annealed', algoB: 'annealed-heat', terrain: 'horseshoe-bastion', timeBudget: 290 },
-  { label: 'Cool vs Heat (Mire)', algoA: 'annealed', algoB: 'annealed-heat', terrain: 'mire-and-road', timeBudget: 140 },
-  { label: 'Annealed vs A*', algoA: 'annealed', algoB: 'astar', terrain: 'mire-and-road', timeBudget: 140 },
+  { label: 'DA/5-HT vs A* (Alpine)', algoA: 'neuromod', algoB: 'astar', terrain: 'mountain-pass' },
+  { label: 'DA/5-HT vs Cool (Mire)', algoA: 'neuromod', algoB: 'annealed', terrain: 'mire-and-road', timeBudget: 140 },
+];
+
+const NEURO_PRESETS = [
+  {
+    label: 'Balanced Adaptive - Mire',
+    terrain: 'mire-and-road',
+    baselineDA: 0.65,
+    baseline5HT: 0.45,
+    reactivity: 0.90,
+    epistemicWeight: 0.30,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Optimal Shortcut - Alpine',
+    terrain: 'mountain-pass',
+    baselineDA: 0.65,
+    baseline5HT: 0.45,
+    reactivity: 0.90,
+    epistemicWeight: 0.30,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Wall Brake - Horseshoe',
+    terrain: 'horseshoe-bastion',
+    baselineDA: 0.65,
+    baseline5HT: 0.45,
+    reactivity: 0.90,
+    epistemicWeight: 0.30,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Active Inference - Archipelago',
+    terrain: 'shattered-archipelago',
+    baselineDA: 0.62,
+    baseline5HT: 0.48,
+    reactivity: 0.90,
+    epistemicWeight: 0.70,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Impulsive (Hi DA / Lo 5-HT)',
+    terrain: 'mire-and-road',
+    baselineDA: 0.94,
+    baseline5HT: 0.08,
+    reactivity: 0.50,
+    epistemicWeight: 0.0,
+    stochasticNoise: 0.0,
+  },
+  {
+    label: 'Over-Cautious (Lo DA / Hi 5-HT)',
+    terrain: 'twin-outposts',
+    baselineDA: 0.12,
+    baseline5HT: 0.94,
+    reactivity: 0.50,
+    epistemicWeight: 0.0,
+    stochasticNoise: 0.0,
+  },
 ];
 
 const ANNEAL_PRESETS = [
@@ -124,6 +182,16 @@ const state = {
   activeAnnealPreset: 0,
   sweepHitPoints: [],
 
+  // Neuromodulator DA / 5-HT Lab parameters
+  neuroBaselineDA: 0.65,
+  neuroBaseline5HT: 0.45,
+  neuroReactivity: 0.90,
+  neuroEpistemic: 0.30,
+  neuroNoise: 0.0,
+  neuroNoiseSeed: 42,
+  activeNeuroPreset: 0,
+  phaseHitRects: [],
+
   fogOfWar: true,
   showGoalPin: false,
   showGrid: false,
@@ -155,10 +223,12 @@ const el = {
   algoRibbon: document.getElementById('algo-ribbon'),
   raceRibbon: document.getElementById('race-ribbon'),
   annealRibbon: document.getElementById('anneal-ribbon'),
+  neuroRibbon: document.getElementById('neuro-ribbon'),
   uninformedPills: document.getElementById('uninformed-pills'),
   informedPills: document.getElementById('informed-pills'),
   matchupPills: document.getElementById('matchup-pills'),
   annealPresetPills: document.getElementById('anneal-preset-pills'),
+  neuroPresetPills: document.getElementById('neuro-preset-pills'),
 
   terrainSelect: document.getElementById('terrain-select'),
   btnNewSeed: document.getElementById('btn-new-seed'),
@@ -268,6 +338,31 @@ const el = {
   sweepRevLabel: document.getElementById('sweep-rev-label'),
   sweepResLabel: document.getElementById('sweep-res-label'),
 
+  // Neuromodulator Lab DOM refs
+  neuroDeck: document.getElementById('neuro-deck'),
+  neuroBlock: document.getElementById('neuro-block'),
+  neuroControlsCard: document.getElementById('neuro-controls-card'),
+  neuroDALive: document.getElementById('neuro-da-live'),
+  neuroSerLive: document.getElementById('neuro-ser-live'),
+  neuroWeightsLive: document.getElementById('neuro-weights-live'),
+  neuroBarDA: document.getElementById('neuro-bar-da'),
+  neuroBarSer: document.getElementById('neuro-bar-ser'),
+  neuroRegimeLive: document.getElementById('neuro-regime-live'),
+  neuroDeltaLive: document.getElementById('neuro-delta-live'),
+  neuroDASlider: document.getElementById('neuro-da-slider'),
+  neuroDAVal: document.getElementById('neuro-da-val'),
+  neuroSerSlider: document.getElementById('neuro-ser-slider'),
+  neuroSerVal: document.getElementById('neuro-ser-val'),
+  neuroReactSlider: document.getElementById('neuro-react-slider'),
+  neuroReactVal: document.getElementById('neuro-react-val'),
+  neuroEpiSlider: document.getElementById('neuro-epi-slider'),
+  neuroEpiVal: document.getElementById('neuro-epi-val'),
+  neuroNoiseSlider: document.getElementById('neuro-noise-slider'),
+  neuroNoiseVal: document.getElementById('neuro-noise-val'),
+  btnNeuroReroll: document.getElementById('btn-neuro-reroll'),
+  neuroBenchBody: document.getElementById('neuro-bench-body'),
+  neuroPhaseChart: document.getElementById('neuro-phase-chart'),
+
   // Guide
   guideCard: document.getElementById('guide-card'),
   guideTitle: document.getElementById('guide-title'),
@@ -365,6 +460,17 @@ function populateControls() {
     el.annealPresetPills.appendChild(btn);
   });
 
+  // Neuromodulator Lab quick presets
+  NEURO_PRESETS.forEach((p, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'matchup-pill';
+    btn.dataset.neuropreset = String(idx);
+    btn.textContent = p.label;
+    btn.addEventListener('click', () => applyNeuroPreset(idx));
+    el.neuroPresetPills.appendChild(btn);
+  });
+
   // Terrains
   for (const t of TERRAINS) {
     const opt = new Option(`${t.name} - ${t.subtitle}`, t.id);
@@ -380,24 +486,31 @@ function populateControls() {
 function syncControlsUI() {
   const isRace = state.mode === 'race';
   const isAnneal = state.mode === 'anneal';
+  const isNeuro = state.mode === 'neuro';
   const isSingle = state.mode === 'single';
 
   el.workspace.classList.toggle('is-race', isRace);
   el.algoRibbon.classList.toggle('is-hidden', !isSingle);
   el.raceRibbon.classList.toggle('is-hidden', !isRace);
   el.annealRibbon.classList.toggle('is-hidden', !isAnneal);
+  el.neuroRibbon.classList.toggle('is-hidden', !isNeuro);
 
   el.stageSecondary.classList.toggle('is-hidden', !isRace);
   el.telemetrySidebar.classList.toggle('is-hidden', isRace);
   el.raceHeaderA.classList.toggle('is-hidden', !isRace);
   el.raceMetricsA.classList.toggle('is-hidden', !isRace);
 
-  // Annealing Lab vs Single Explore sidebar & deck cards
+  // Mode-specific sidebar & analytics deck cards
   el.thermalBlock.classList.toggle('is-hidden', !isAnneal);
   el.annealDeck.classList.toggle('is-hidden', !isAnneal);
   el.annealControlsCard.classList.toggle('is-hidden', !isAnneal);
-  el.legendCard.classList.toggle('is-hidden', isAnneal);
-  el.guideCard.classList.toggle('is-hidden', isAnneal);
+
+  el.neuroBlock.classList.toggle('is-hidden', !isNeuro);
+  el.neuroDeck.classList.toggle('is-hidden', !isNeuro);
+  el.neuroControlsCard.classList.toggle('is-hidden', !isNeuro);
+
+  el.legendCard.classList.toggle('is-hidden', isAnneal || isNeuro);
+  el.guideCard.classList.toggle('is-hidden', isAnneal || isNeuro);
 
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     const active = btn.dataset.mode === state.mode;
@@ -410,10 +523,25 @@ function syncControlsUI() {
     btn.classList.toggle('is-active', btn.dataset.algo === state.algoA);
   });
 
-  // Active anneal preset pill
+  // Active anneal & neuro preset pills
   document.querySelectorAll('#anneal-preset-pills .matchup-pill').forEach((btn) => {
     btn.classList.toggle('is-active', Number(btn.dataset.preset) === state.activeAnnealPreset);
   });
+  document.querySelectorAll('#neuro-preset-pills .matchup-pill').forEach((btn) => {
+    btn.classList.toggle('is-active', Number(btn.dataset.neuropreset) === state.activeNeuroPreset);
+  });
+
+  el.neuroDASlider.value = String(state.neuroBaselineDA);
+  el.neuroDAVal.textContent = state.neuroBaselineDA.toFixed(2);
+  el.neuroSerSlider.value = String(state.neuroBaseline5HT);
+  el.neuroSerVal.textContent = state.neuroBaseline5HT.toFixed(2);
+  el.neuroReactSlider.value = String(state.neuroReactivity);
+  el.neuroReactVal.textContent = state.neuroReactivity.toFixed(2);
+  el.neuroEpiSlider.value = String(state.neuroEpistemic);
+  el.neuroEpiVal.textContent = state.neuroEpistemic.toFixed(2);
+  el.neuroNoiseSlider.value = String(state.neuroNoise);
+  el.neuroNoiseVal.textContent = state.neuroNoise.toFixed(1);
+  el.btnNeuroReroll.classList.toggle('is-hidden', state.neuroNoise <= 0);
 
   el.raceAlgoA.value = state.algoA;
   el.raceAlgoB.value = state.algoB;
@@ -467,7 +595,8 @@ function syncControlsUI() {
   // Contextual algorithm parameters
   const algoA = getAlgorithm(state.algoA);
   const algoB = getAlgorithm(state.algoB);
-  const needsHeuristic = isAnneal || (isRace ? (algoA.usesHeuristic || algoB.usesHeuristic) : algoA.usesHeuristic);
+  const needsHeuristic =
+    isAnneal || isNeuro || (isRace ? (algoA.usesHeuristic || algoB.usesHeuristic) : algoA.usesHeuristic);
   const needsWeight = isRace ? (algoA.hasWeight || algoB.hasWeight) : Boolean(algoA.hasWeight);
   const needsDepth = isRace ? (algoA.hasDepthLimit || algoB.hasDepthLimit) : Boolean(algoA.hasDepthLimit);
   const needsLoopGuard = isRace
@@ -506,7 +635,9 @@ function syncControlsUI() {
   el.guideOptimal.textContent = algoA.optimal;
 
   // Memory model tag
-  if (isAnneal) {
+  if (isNeuro) {
+    el.memoryModelTag.textContent = state.neuroEpistemic > 0 ? 'DA/5-HT + Epistemic' : 'Opponent DA/5-HT';
+  } else if (isAnneal) {
     el.memoryModelTag.textContent =
       state.annealDriver === 'memory'
         ? `RAM Cap ${state.annealMemoryBudget}`
@@ -549,7 +680,7 @@ function runSingleAlgo(algoId) {
     weight: state.weight,
     depthLimit: state.depthLimit,
     loopGuard: state.loopGuard,
-    // Annealing parameters (used when algoId === 'annealed' or 'annealed-heat')
+    // Annealing parameters
     driver: state.annealDriver,
     schedule: state.annealSchedule,
     exploreBasis: state.annealBasis,
@@ -559,6 +690,89 @@ function runSingleAlgo(algoId) {
     maxTemp: state.annealMaxTemp,
     thermalNoise: state.annealNoise,
     noiseSeed: state.annealNoiseSeed,
+    // Neuromodulator parameters (used when algoId === 'neuromod')
+    baselineDA: state.neuroBaselineDA,
+    baseline5HT: state.neuroBaseline5HT,
+    reactivity: state.neuroReactivity,
+    epistemicWeight: state.neuroEpistemic,
+    stochasticNoise: state.neuroNoise,
+  });
+}
+
+function updateNeuroAnalytics() {
+  if (state.mode !== 'neuro' || !state.grid || !state.resultA) return;
+
+  const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
+  const astar = runSingleAlgo('astar');
+  const cool = runSingleAlgo('annealed');
+  const heat = runSingleAlgo('annealed-heat');
+  const cur = state.resultA;
+  const imp = runNeuromodSearch(state.grid, {
+    allowDiagonal: state.allowDiagonal,
+    heuristic: state.heuristic,
+    baselineDA: 0.94,
+    baseline5HT: 0.08,
+    reactivity: 0.5,
+    epistemicWeight: 0,
+  });
+  const caut = runNeuromodSearch(state.grid, {
+    allowDiagonal: state.allowDiagonal,
+    heuristic: state.heuristic,
+    baselineDA: 0.12,
+    baseline5HT: 0.94,
+    reactivity: 0.5,
+    epistemicWeight: 0,
+  });
+
+  const rows = [
+    { name: 'A* (static)', res: astar, rowClass: '' },
+    { name: 'Cool (open-loop)', res: cool, rowClass: '' },
+    { name: 'Heat (open-loop)', res: heat, rowClass: '' },
+    { name: 'DA / 5-HT (live)', res: cur, rowClass: 'is-neuro' },
+    { name: 'Impulsive (Hi DA)', res: imp, rowClass: '' },
+    { name: 'Cautious (Hi 5HT)', res: caut, rowClass: '' },
+  ];
+
+  el.neuroBenchBody.innerHTML = '';
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    if (row.rowClass) tr.className = row.rowClass;
+    const costStr = row.res.found ? row.res.pathCost.toFixed(1) : 'None';
+    let vsStr = '-';
+    let vsClass = '';
+    if (row.res.found && Number.isFinite(optCost)) {
+      const diff = row.res.pathCost - optCost;
+      if (Math.abs(diff) < 1e-3) {
+        vsStr = 'Opt';
+        vsClass = 'bench-opt';
+      } else {
+        vsStr = `+${Math.round((diff / optCost) * 100)}%`;
+        vsClass = 'bench-sub';
+      }
+    }
+    tr.innerHTML = `
+      <td>${row.name}</td>
+      <td>${row.res.nodesExpanded}</td>
+      <td>${row.res.peakMemory}</td>
+      <td>${costStr}</td>
+      <td class="${vsClass}">${vsStr}</td>
+    `;
+    el.neuroBenchBody.appendChild(tr);
+  }
+
+  const phaseData = runNeuromodPhaseMap(state.grid, {
+    allowDiagonal: state.allowDiagonal,
+    heuristic: state.heuristic,
+    reactivity: state.neuroReactivity,
+    epistemicWeight: state.neuroEpistemic,
+    stochasticNoise: state.neuroNoise,
+    noiseSeed: state.neuroNoiseSeed,
+  });
+
+  state.phaseHitRects = renderNeuromodPhaseMap(el.neuroPhaseChart, phaseData, {
+    optimalCost: optCost,
+    baselineDA: state.neuroBaselineDA,
+    baseline5HT: state.neuroBaseline5HT,
   });
 }
 
@@ -655,9 +869,11 @@ function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
   state.baseline = computeOptimalBaseline(state.grid, state.allowDiagonal);
 
   const primaryAlgo =
-    state.mode === 'anneal'
-      ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
-      : state.algoA;
+    state.mode === 'neuro'
+      ? 'neuromod'
+      : state.mode === 'anneal'
+        ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
+        : state.algoA;
   state.resultA = runSingleAlgo(primaryAlgo);
   state.replayerA = new TraceReplayer(state.resultA.trace);
 
@@ -687,6 +903,8 @@ function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
   updateTelemetry();
   if (state.mode === 'anneal') {
     requestAnimationFrame(() => updateAnnealAnalytics());
+  } else if (state.mode === 'neuro') {
+    requestAnimationFrame(() => updateNeuroAnalytics());
   }
 }
 
@@ -707,6 +925,13 @@ function seekStep(step) {
 function updateBoundPill(pillEl, m) {
   if (!m) {
     pillEl.classList.add('is-hidden');
+    return;
+  }
+  if (typeof m.da === 'number' && typeof m.ser === 'number') {
+    pillEl.textContent = `DA ${m.da.toFixed(2)} / 5-HT ${m.ser.toFixed(2)} | ${m.regimeLabel || ''}`;
+    const [r, g, b] = neuromodRGB(m.da, m.ser);
+    pillEl.style.color = `rgb(${r}, ${g}, ${b})`;
+    pillEl.classList.remove('is-hidden');
     return;
   }
   if (typeof m.temperature === 'number') {
@@ -767,6 +992,21 @@ function updateTelemetry() {
       el.tempPin.style.left = `${(T * 100).toFixed(1)}%`;
     }
 
+    // Neuromodulator DA / 5-HT Photometry Gauges (DA / 5-HT Lab)
+    if (state.mode === 'neuro' && typeof mA.da === 'number' && typeof mA.ser === 'number') {
+      el.neuroDALive.textContent = mA.da.toFixed(2);
+      el.neuroSerLive.textContent = mA.ser.toFixed(2);
+      el.neuroBarDA.style.width = `${(mA.da * 100).toFixed(1)}%`;
+      el.neuroBarSer.style.width = `${(mA.ser * 100).toFixed(1)}%`;
+      const gDrive = 0.08 + 1.55 * mA.ser;
+      const hDrive = 0.08 + 1.55 * mA.da;
+      const wG = gDrive / (gDrive + hDrive);
+      el.neuroWeightsLive.textContent = `${wG.toFixed(2)}g + ${(1 - wG).toFixed(2)}h`;
+      el.neuroRegimeLive.textContent = mA.regimeLabel || '';
+      const dStr = typeof mA.delta === 'number' ? mA.delta.toFixed(1) : '0.0';
+      el.neuroDeltaLive.textContent = `delta ${dStr}`;
+    }
+
     // Memory Meter
     el.memLive.textContent = String(mA.currentMemory);
     el.memPeak.textContent = String(mA.peakMemory);
@@ -785,7 +1025,10 @@ function updateTelemetry() {
     el.barPeakPin.style.left = `${peakPct.toFixed(1)}%`;
 
     const hasResets = res.trace.memoryHistory.some((h) => h.isReset);
-    if (state.mode === 'anneal') {
+    if (state.mode === 'neuro') {
+      el.sparkNote.textContent = 'green = DA, violet = 5-HT';
+      el.sparkNote.classList.remove('is-hidden');
+    } else if (state.mode === 'anneal') {
       el.sparkNote.textContent =
         state.annealDriver === 'time' ? 'orange->cyan = T(step)' : 'dashed = RAM budget, color = T';
       el.sparkNote.classList.remove('is-hidden');
@@ -846,7 +1089,12 @@ function updateTelemetry() {
       el.optimalityPill.className = 'pill-badge';
     }
 
-    if (typeof mA.temperature === 'number') {
+    if (typeof mA.da === 'number' && typeof mA.ser === 'number') {
+      el.statExtraLabel.textContent = 'Ratio w_h / w_g';
+      el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
+        ? `${mA.effectiveWeight.toFixed(2)}x`
+        : 'INF';
+    } else if (typeof mA.temperature === 'number') {
       el.statExtraLabel.textContent = 'Effective W_h/W_e';
       el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
         ? mA.effectiveWeight.toFixed(2)
@@ -1037,6 +1285,20 @@ function applyAnnealPreset(index) {
   loadTerrain(p.terrain, { autoRun: true });
 }
 
+function applyNeuroPreset(index) {
+  const p = NEURO_PRESETS[index];
+  if (!p) return;
+  state.activeNeuroPreset = index;
+  state.neuroBaselineDA = p.baselineDA;
+  state.neuroBaseline5HT = p.baseline5HT;
+  state.neuroReactivity = p.reactivity;
+  state.neuroEpistemic = p.epistemicWeight;
+  state.neuroNoise = p.stochasticNoise;
+  state.loopGuardManual = false;
+
+  loadTerrain(p.terrain, { autoRun: true });
+}
+
 function setMode(nextMode) {
   if (state.mode === nextMode) return;
   if (state.mode === 'single') {
@@ -1044,7 +1306,10 @@ function setMode(nextMode) {
   }
   state.mode = nextMode;
 
-  if (nextMode === 'single' && (state.algoA === 'annealed' || state.algoA === 'annealed-heat')) {
+  if (
+    nextMode === 'single' &&
+    (state.algoA === 'annealed' || state.algoA === 'annealed-heat' || state.algoA === 'neuromod')
+  ) {
     state.algoA = state.savedSingleAlgo || 'astar';
   }
 
@@ -1061,6 +1326,15 @@ function setMode(nextMode) {
       rendererA.resize();
       if (state.activeAnnealPreset >= 0 && state.terrainId === 'mountain-pass') {
         applyAnnealPreset(0);
+      } else {
+        recomputeSearches({ autoPlay: true });
+      }
+    });
+  } else if (nextMode === 'neuro') {
+    requestAnimationFrame(() => {
+      rendererA.resize();
+      if (state.activeNeuroPreset >= 0 && state.terrainId === 'mountain-pass') {
+        applyNeuroPreset(0);
       } else {
         recomputeSearches({ autoPlay: true });
       }
@@ -1310,6 +1584,63 @@ function bindEvents() {
     }
   });
 
+  // Neuromodulator Lab sliders & clickable 2D Phase Map
+  el.neuroDASlider.addEventListener('input', (e) => {
+    state.neuroBaselineDA = Number(e.target.value);
+    state.activeNeuroPreset = -1;
+    el.neuroDAVal.textContent = state.neuroBaselineDA.toFixed(2);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.neuroSerSlider.addEventListener('input', (e) => {
+    state.neuroBaseline5HT = Number(e.target.value);
+    state.activeNeuroPreset = -1;
+    el.neuroSerVal.textContent = state.neuroBaseline5HT.toFixed(2);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.neuroReactSlider.addEventListener('input', (e) => {
+    state.neuroReactivity = Number(e.target.value);
+    state.activeNeuroPreset = -1;
+    el.neuroReactVal.textContent = state.neuroReactivity.toFixed(2);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.neuroEpiSlider.addEventListener('input', (e) => {
+    state.neuroEpistemic = Number(e.target.value);
+    state.activeNeuroPreset = -1;
+    el.neuroEpiVal.textContent = state.neuroEpistemic.toFixed(2);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.neuroNoiseSlider.addEventListener('input', (e) => {
+    state.neuroNoise = Number(e.target.value);
+    state.activeNeuroPreset = -1;
+    el.neuroNoiseVal.textContent = state.neuroNoise.toFixed(1);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.btnNeuroReroll.addEventListener('click', () => {
+    state.neuroNoiseSeed = (state.neuroNoiseSeed * 1664525 + 1013904223) >>> 0;
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.neuroPhaseChart.addEventListener('click', (e) => {
+    if (!state.phaseHitRects || state.phaseHitRects.length === 0) return;
+    const rect = el.neuroPhaseChart.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    for (const hit of state.phaseHitRects) {
+      if (px >= hit.x && px <= hit.x + hit.w && py >= hit.y && py <= hit.y + hit.h) {
+        state.neuroBaselineDA = hit.cell.baselineDA;
+        state.neuroBaseline5HT = hit.cell.baseline5HT;
+        state.activeNeuroPreset = -1;
+        recomputeSearches({ autoPlay: true });
+        break;
+      }
+    }
+  });
+
   // Race algorithm selectors
   el.raceAlgoA.addEventListener('change', (e) => {
     state.algoA = e.target.value;
@@ -1413,6 +1744,7 @@ function bindEvents() {
       if (state.mode === 'race') rendererB.resize();
       updateTelemetry();
       if (state.mode === 'anneal') updateAnnealAnalytics();
+      if (state.mode === 'neuro') updateNeuroAnalytics();
     }, 80);
   });
 }
@@ -1442,7 +1774,13 @@ function tick(now) {
     }
   }
 
-  const algoA = getAlgorithm(state.mode === 'anneal' ? 'annealed' : state.algoA);
+  const algoA = getAlgorithm(
+    state.mode === 'neuro'
+      ? 'neuromod'
+      : state.mode === 'anneal'
+        ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
+        : state.algoA,
+  );
   rendererA.render({
     replayer: state.replayerA,
     result: state.resultA,

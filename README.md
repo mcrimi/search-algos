@@ -21,7 +21,7 @@ Each algorithm sends a scout across a continuous-looking discrete terrain shroud
 - **IDA\*** - iterative deepening on `f`-cost contours (`The Forking Passes`)
 - **RBFS** - linear-space best-first search that unwinds, forgets, and switches branches when costs overtake the best alternative (`The Forking Passes`)
 
-### Experimental Hybrid (Annealing Lab)
+### Experimental Hybrids (Annealing Lab & DA / 5-HT Lab)
 - **Annealed Best-First Search** - unifies the compatible Best-First family (`BFS` / `UCS` -> `A*` -> `Weighted A*` -> `Greedy`), all of which share the same open frontier and reached table, under a live temperature `T` in `[0, 1]`:
   `f_T(n) = T * explore(n) + (1 - T) * h(n)`
   - **Bidirectional Schedule (`Cool` vs. `Heat`):**
@@ -30,13 +30,17 @@ Each algorithm sends a scout across a continuous-looking discrete terrain shroud
   - **Time, Memory, or Hybrid Drivers:** drive `T` by expansion budget (`Time`), live RAM pressure (`Memory`), or `max(timePressure, memoryPressure)` (`Hybrid`).
   - **Boltzmann Thermal Noise:** optional seeded softmax sampling over the frontier proportional to `T`.
   - **Best-First Spectrum & Dual Budget Sweep Curve:** live side-by-side table showing both `Cool` and `Heat` beside `BFS`, `UCS`, `A*`, and `Greedy`, paired with a clickable 12-point crossover chart plotting both directions' Path Cost curves on the same axis.
+- **Closed-Loop Opponent DA / 5-HT + Active Inference (`DA / 5-HT Lab`)** - replaces fixed open-loop schedules with live progress prediction errors (`delta = (h(parent) - h(node)) - stepCost`):
+  - **Opponent Dynamics:** smooth cheap progress raises Dopamine (`DA`, exploitation vigor / policy precision) and drops Serotonin (`5-HT`); swamp cost shocks and concave-wall stalls spike `5-HT` (patience / braking, Doya 2002; Grossman et al. 2022; Cardozo Pinto et al. 2024) and dampen `DA`.
+  - **Epistemic Fog-Clearing (Active Inference):** optional directed-exploration bonus (`InfoGain(n)`) measuring how many black unexplored tiles sit inside the scout's lantern radius around `n`, weighted by serotonergic uncertainty.
+  - **2D `DA x 5-HT` Perturbation Phase Map:** clickable 6x6 heatmap sweeping tonic `Baseline DA` vs. `Baseline 5-HT` (color = cost vs. optimal, bubble radius = peak RAM) to inspect Impulsive, Balanced, and Over-Cautious phenotypes.
 
 ## Features
 
 - **Fog of War** - smooth radial visibility matching unexplored, explored, forgotten (freed from RAM), and live frontier states. Toggle off anytime (`F`) to inspect the full terrain.
-- **Memory Meter & Sparkline** - live RAM gauge showing Frontier vs. Reached nodes, peak high-water mark, and a timeline sparkline with gold markers on every IDS / IDA\* memory reset and a live `T(step)` overlay in Annealing Lab.
+- **Memory Meter & Sparkline** - live RAM gauge showing Frontier vs. Reached nodes, peak high-water mark, and a timeline sparkline with gold markers on IDS / IDA\* resets, live `T(step)` overlays in Annealing Lab, and dual emerald/violet DA vs. 5-HT photometry curves in DA / 5-HT Lab.
 - **Timer & Telemetry** - live playback timer, raw algorithm CPU time in milliseconds, node expansion/generation counts, path cost `g(n)` against the exact optimal reference, and hover tile inspection.
-- **Race Mode** - side-by-side comparison of any two algorithms on the exact same terrain with shared-scale Memory Meters and one-click matchups (`BFS vs UCS`, `UCS vs A*`, `Greedy vs A*`, `A* vs IDA*`, `BFS vs IDS`, `UCS vs Bidirectional`, `Cool vs Heat (Horseshoe)`, `Cool vs Heat (Mire)`, `Annealed vs A*`).
+- **Race Mode** - side-by-side comparison of any two algorithms on the exact same terrain with shared-scale Memory Meters and one-click matchups (`BFS vs UCS`, `UCS vs A*`, `Greedy vs A*`, `A* vs IDA*`, `BFS vs IDS`, `UCS vs Bidirectional`, `Cool vs Heat (Horseshoe)`, `DA/5-HT vs A* (Alpine)`, `DA/5-HT vs Cool (Mire)`).
 - **Terrain Sculptor** - paint Trade Roads (`1.0`), Meadows (`1.5`), Hills (`2.3`), Forests (`3.2`), Swamps (`5.5`), and impassable Cliffs (`∞`), or relocate Camp (`S`) and Citadel (`G`) directly on the map.
 - **Timeline Scrubber & Controls** - play/pause (`Space`), step forward/back (`ArrowRight` / `ArrowLeft`), restart (`R`), scrub anywhere in the search trace, switch between 8-way and 4-way movement, and compare admissible vs. inadmissible heuristics (`Octile`, `Euclidean`, `Manhattan`, `Zero`).
 
@@ -75,7 +79,8 @@ npm test
 │   │   ├── priority-queue.js   # Binary min-heap
 │   │   ├── trace.js            # Event recorder & keyframe scrubbing replayer
 │   │   ├── best-first.js       # Unified Best-First engine (BFS, UCS, Greedy, A*, Weighted A*)
-│   │   ├── annealed.js         # Temperature-cooled Best-First search & budget sweep
+│   │   ├── annealed.js         # Temperature-cooled/heated Best-First search & budget sweep
+│   │   ├── neuromod.js         # Closed-loop opponent DA/5-HT + epistemic fog-clearing & phase map
 │   │   ├── bidirectional.js    # Bidirectional Best-First Search (BIBF)
 │   │   ├── dfs-dls-ids.js      # DFS, DLS, and IDS
 │   │   └── ida-rbfs.js         # IDA* and RBFS
