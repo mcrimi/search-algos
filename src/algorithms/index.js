@@ -1,3 +1,4 @@
+import { runAnnealedBestFirst } from './annealed.js';
 import { runBestFirst } from './best-first.js';
 import { runBidirectional } from './bidirectional.js';
 import { runDFS, runDLS, runIDS } from './dfs-dls-ids.js';
@@ -271,6 +272,33 @@ export const ALGORITHMS = [
       'On The Forking Passes, watch the scout enter the tempting northern valley, unwind into dark fog as costs climb, and switch south.',
     run(grid, opts) {
       return runRBFS(grid, opts);
+    },
+  },
+
+  // Experimental Hybrid (Best-First Family + Simulated Annealing Cooling)
+  {
+    id: 'annealed',
+    name: 'Annealed Best-First',
+    shortName: 'Annealed',
+    category: 'Hybrid',
+    aimaSection: 'Experiment',
+    formula: 'f_T(n) = T·e(n) + (1-T)·h(n)',
+    frontierType: 'Live-Scored Frontier',
+    timeComplexity: 'Adapts with budget',
+    spaceComplexity: 'Bounded by cooling',
+    complete: 'Yes',
+    optimal: 'Approaches C* as budget grows',
+    usesHeuristic: true,
+    supportsLoopGuard: false,
+    isAnnealed: true,
+    memoryModel: 'graph',
+    signatureTerrain: 'horseshoe-bastion',
+    summary:
+      'Starts hot in broad exploration (UCS or BFS) and cools toward exploitation (A* -> Weighted A* -> Greedy) as time or memory pressure rises.',
+    watchFor:
+      'Watch the scout lantern shift from hot ember (exploring around traps) through gold (A*) to ice-cyan (greedy sprint).',
+    run(grid, opts) {
+      return runAnnealedBestFirst(grid, opts);
     },
   },
 ];

@@ -72,6 +72,10 @@ export class SearchTraceRecorder {
     iteration = null,
     bound = null,
     altBound = null,
+    temperature = null,
+    effectiveWeight = null,
+    regimeLabel = null,
+    resourceProgress = null,
     statusText = '',
     isReset = false,
   }) {
@@ -104,6 +108,10 @@ export class SearchTraceRecorder {
       iteration,
       bound,
       altBound,
+      temperature,
+      effectiveWeight,
+      regimeLabel,
+      resourceProgress,
       statusText,
       isReset,
     };
@@ -123,6 +131,7 @@ export class SearchTraceRecorder {
       current: currentMemory,
       frontier: frontierSize,
       reached: reachedSize,
+      temperature,
       isReset,
     });
 

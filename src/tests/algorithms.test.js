@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { runAnnealedBestFirst, runBudgetSweep } from '../algorithms/annealed.js';
 import { ALGORITHMS, computeOptimalBaseline, getAlgorithm } from '../algorithms/index.js';
 import { TraceReplayer } from '../algorithms/trace.js';
 import { computePathCost } from '../grid.js';
@@ -194,4 +195,104 @@ test('IDA* and RBFS with Loop Guard match exact optimal cost across ALL open and
       `RBFS cost (${rbfs.pathCost.toFixed(3)}) must equal optimal (${baseline.cost.toFixed(3)}) on ${terrainDef.id}`,
     );
   }
+});
+
+test('Annealed Best-First reproduces UCS, A*, and Greedy limits and cools monotonically across drivers', () => {
+  const grid = buildTerrain('mire-and-road');
+  const ucs = getAlgorithm('ucs').run(grid, { allowDiagonal: true });
+  const astar = getAlgorithm('astar').run(grid, { allowDiagonal: true, heuristic: 'octile' });
+
+  // Limit 1: T pinned at 1.0 reproduces exact UCS optimal cost
+  const hotOnly = runAnnealedBestFirst(grid, {
+    allowDiagonal: true,
+    heuristic: 'octile',
+    driver: 'time',
+    timeBudget: 1e6,
+    minTemp: 1.0,
+    thermalNoise: 0,
+  });
+  assert.ok(hotOnly.found);
+  assertValidPath(grid, hotOnly.path, true);
+  assert.ok(Math.abs(hotOnly.pathCost - ucs.pathCost) < 1e-5, 'T=1.0 limit matches UCS optimal cost');
+
+  // Limit 2: T cooled immediately to floor 0.5 reproduces A* optimal cost
+  const astarFloor = runAnnealedBestFirst(grid, {
+    allowDiagonal: true,
+    heuristic: 'octile',
+    driver: 'time',
+    timeBudget: 1,
+    minTemp: 0.5,
+    thermalNoise: 0,
+  });
+  assert.ok(astarFloor.found);
+  assertValidPath(grid, astarFloor.path, true);
+  assert.ok(Math.abs(astarFloor.pathCost - astar.pathCost) < 1e-5, 'T=0.5 floor matches A* optimal cost');
+
+  // All drivers and schedules cool monotonically and find valid routes
+  for (const driver of ['time', 'memory', 'hybrid']) {
+    for (const schedule of ['cosine', 'exponential', 'linear']) {
+      const res = runAnnealedBestFirst(grid, {
+        allowDiagonal: true,
+        heuristic: 'octile',
+        driver,
+        schedule,
+        timeBudget: 140,
+        memoryBudget: 210,
+        minTemp: 0.0,
+        thermalNoise: 0,
+      });
+      assert.ok(res.found, `Annealed (${driver}/${schedule}) must solve mire-and-road`);
+      assertValidPath(grid, res.path, true);
+      const hist = res.trace.memoryHistory;
+      assert.ok(hist[0].temperature >= 0.99, 'starts hot near T=1');
+      for (let i = 1; i < hist.length; i++) {
+        assert.ok(
+          hist[i].temperature <= hist[i - 1].temperature + 1e-9,
+          `temperature must cool monotonically for ${driver}/${schedule}`,
+        );
+      }
+    }
+  }
+
+  // Seeded Boltzmann thermal noise is deterministic and valid
+  const boltz1 = runAnnealedBestFirst(grid, {
+    driver: 'time',
+    schedule: 'exponential',
+    timeBudget: 160,
+    thermalNoise: 1.0,
+    noiseSeed: 123,
+  });
+  const boltz2 = runAnnealedBestFirst(grid, {
+    driver: 'time',
+    schedule: 'exponential',
+    timeBudget: 160,
+    thermalNoise: 1.0,
+    noiseSeed: 123,
+  });
+  assert.ok(boltz1.found);
+  assertValidPath(grid, boltz1.path, true);
+  assert.deepEqual(boltz1.path, boltz2.path, 'Seeded Boltzmann sampling is deterministic');
+
+  // Memory-driven Pareto trade-off on Shattered Archipelago undercuts A* in both RAM and expansions
+  const arch = buildTerrain('shattered-archipelago');
+  const archAstar = getAlgorithm('astar').run(arch, { allowDiagonal: true, heuristic: 'octile' });
+  const archGreedy = getAlgorithm('greedy').run(arch, { allowDiagonal: true, heuristic: 'octile' });
+  const archMem = runAnnealedBestFirst(arch, {
+    driver: 'memory',
+    schedule: 'cosine',
+    memoryBudget: 210,
+    minTemp: 0.0,
+  });
+  assert.ok(archMem.found);
+  assert.ok(archMem.peakMemory < archAstar.peakMemory, 'Memory-cooled annealed uses less peak RAM than A*');
+  assert.ok(archMem.nodesExpanded < archAstar.nodesExpanded, 'Memory-cooled annealed expands fewer nodes than A*');
+  assert.ok(archMem.pathCost < archGreedy.pathCost * 0.5, 'Memory-cooled annealed slashes cost vs Greedy');
+
+  // Budget sweep returns 12 valid rows for both drivers
+  const timeSweep = runBudgetSweep(arch, { driver: 'time' });
+  const memSweep = runBudgetSweep(arch, { driver: 'memory' });
+  assert.equal(timeSweep.length, 12);
+  assert.equal(memSweep.length, 12);
+  assert.ok(timeSweep.every((r) => r.found));
+  assert.ok(memSweep.every((r) => r.found));
 });

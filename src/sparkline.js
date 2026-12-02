@@ -1,9 +1,17 @@
+import { thermalRGB } from './renderer.js';
+
 /**
  * Live Memory Meter sparkline renderer.
  * Plots active RAM footprint across search steps, highlights IDS/IDA* memory
- * resets, and tracks the live playback cursor.
+ * resets, overlays Temperature T(step) when annealed, and tracks playhead.
  */
-export function renderMemorySparkline(canvas, history, currentStep, maxScaleOverride = null) {
+export function renderMemorySparkline(
+  canvas,
+  history,
+  currentStep,
+  maxScaleOverride = null,
+  { ramBudgetLine = null } = {},
+) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -40,7 +48,7 @@ export function renderMemorySparkline(canvas, history, currentStep, maxScaleOver
   for (let i = 0; i < n; i++) {
     if (history[i].current > peak) peak = history[i].current;
   }
-  const yMax = Math.max(peak, maxScaleOverride || 1, 10);
+  const yMax = Math.max(peak, maxScaleOverride || 1, ramBudgetLine || 0, 10);
 
   const padTop = 6;
   const padBottom = 4;
@@ -48,7 +56,21 @@ export function renderMemorySparkline(canvas, history, currentStep, maxScaleOver
   const toX = (i) => (n === 1 ? cssW : (i / (n - 1)) * cssW);
   const toY = (v) => padTop + plotH - (v / yMax) * plotH;
 
-  // Draw vertical reset ticks (IDS / IDA* memory wipes)
+  // Optional dashed RAM Budget threshold line (Memory-driven Annealing)
+  if (ramBudgetLine && ramBudgetLine > 0) {
+    const by = Math.round(toY(ramBudgetLine)) + 0.5;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 128, 72, 0.55)';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, by);
+    ctx.lineTo(cssW, by);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Vertical reset ticks (IDS / IDA* memory wipes)
   ctx.strokeStyle = 'rgba(248, 210, 107, 0.24)';
   ctx.lineWidth = 1;
   for (let i = 0; i < n; i++) {
@@ -73,10 +95,10 @@ export function renderMemorySparkline(canvas, history, currentStep, maxScaleOver
   }
   ctx.stroke();
 
-  // Active filled curve up to currentStep
+  // Active filled RAM curve up to currentStep
   const endIdx = Math.max(0, Math.min(n - 1, currentStep));
   const grad = ctx.createLinearGradient(0, padTop, 0, cssH);
-  grad.addColorStop(0, 'rgba(64, 224, 200, 0.42)');
+  grad.addColorStop(0, 'rgba(64, 224, 200, 0.36)');
   grad.addColorStop(1, 'rgba(64, 224, 200, 0.03)');
 
   ctx.beginPath();
@@ -89,9 +111,8 @@ export function renderMemorySparkline(canvas, history, currentStep, maxScaleOver
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Active foreground stroke
   ctx.strokeStyle = '#40e0c8';
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 1.7;
   ctx.beginPath();
   for (let i = 0; i <= endIdx; i++) {
     const x = toX(i);
@@ -101,13 +122,221 @@ export function renderMemorySparkline(canvas, history, currentStep, maxScaleOver
   }
   ctx.stroke();
 
-  // Playhead cursor dot
+  // Optional Temperature T(step) curve overlay (scaled 0..1 across plot height)
+  const hasTemp = typeof history[0].temperature === 'number';
+  if (hasTemp) {
+    const toTempY = (T) => padTop + plotH - Math.max(0, Math.min(1, T)) * plotH;
+
+    // Ghost full cooling schedule
+    ctx.strokeStyle = 'rgba(255, 130, 74, 0.24)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = toX(i);
+      const y = toTempY(history[i].temperature);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Active thermal-colored cooling stroke
+    ctx.lineWidth = 2;
+    for (let i = 1; i <= endIdx; i++) {
+      const [r, g, b] = thermalRGB(history[i].temperature);
+      ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.beginPath();
+      ctx.moveTo(toX(i - 1), toTempY(history[i - 1].temperature));
+      ctx.lineTo(toX(i), toTempY(history[i].temperature));
+      ctx.stroke();
+    }
+
+    // Temperature cursor pip
+    const tVal = history[endIdx].temperature;
+    const [tr, tg, tb] = thermalRGB(tVal);
+    ctx.fillStyle = `rgb(${tr}, ${tg}, ${tb})`;
+    ctx.beginPath();
+    ctx.arc(toX(endIdx), toTempY(tVal), 3.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Playhead cursor dot on Memory curve
   const cx = toX(endIdx);
   const cy = toY(history[endIdx].current);
   ctx.fillStyle = '#f8d26b';
   ctx.beginPath();
-  ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 3.0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
+}
+
+/**
+ * Renders an interactive Budget Sweep Pareto chart (Path Cost vs. Resource Spent)
+ * and returns clickable hit points [{ x, y, budget, row }] in CSS pixels.
+ */
+export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, driver = 'time' }) {
+  if (!canvas || !rows || rows.length === 0) return [];
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cssW = canvas.clientWidth || 300;
+  const cssH = canvas.clientHeight || 116;
+
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const padL = 32;
+  const padR = 32;
+  const padT = 12;
+  const padB = 20;
+  const w = Math.max(40, cssW - padL - padR);
+  const h = Math.max(30, cssH - padT - padB);
+
+  const valid = rows.filter((r) => r.found && Number.isFinite(r.pathCost));
+  if (valid.length === 0) {
+    ctx.fillStyle = '#98a2b3';
+    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText('No solvable sweep points on current terrain.', padL, padT + h / 2);
+    ctx.restore();
+    return [];
+  }
+
+  const minCost = Math.min(optimalCost || Infinity, ...valid.map((r) => r.pathCost)) * 0.94;
+  const maxCost = Math.max(...valid.map((r) => r.pathCost)) * 1.04;
+  const costSpan = Math.max(1, maxCost - minCost);
+
+  const resourceVal = (r) => (driver === 'memory' ? r.peakMemory : r.nodesExpanded);
+  const maxRes = Math.max(10, ...valid.map(resourceVal)) * 1.08;
+
+  const toX = (i) => padL + (rows.length === 1 ? w / 2 : (i / (rows.length - 1)) * w);
+  const toCostY = (c) => padT + h - ((c - minCost) / costSpan) * h;
+  const toResY = (v) => padT + h - (v / maxRes) * h;
+
+  // Grid guides
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 2; i++) {
+    const y = Math.round(padT + (h / 2) * i) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(padL + w, y);
+    ctx.stroke();
+  }
+
+  // Optimal reference dashed line
+  if (Number.isFinite(optimalCost)) {
+    const oy = Math.round(toCostY(optimalCost)) + 0.5;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(93, 211, 158, 0.5)';
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, oy);
+    ctx.lineTo(padL + w, oy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Secondary metric shaded area (Peak RAM or Expansions)
+  const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + h);
+  areaGrad.addColorStop(0, 'rgba(64, 224, 200, 0.24)');
+  areaGrad.addColorStop(1, 'rgba(64, 224, 200, 0.02)');
+
+  ctx.beginPath();
+  ctx.moveTo(toX(0), padT + h);
+  rows.forEach((r, i) => {
+    ctx.lineTo(toX(i), toResY(resourceVal(r)));
+  });
+  ctx.lineTo(toX(rows.length - 1), padT + h);
+  ctx.closePath();
+  ctx.fillStyle = areaGrad;
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(64, 224, 200, 0.72)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  rows.forEach((r, i) => {
+    const x = toX(i);
+    const y = toResY(resourceVal(r));
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Primary metric line: Path Cost (Gold)
+  ctx.strokeStyle = '#f8d26b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  rows.forEach((r, i) => {
+    if (!r.found) return;
+    const x = toX(i);
+    const y = toCostY(r.pathCost);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Interactive clickable points + nearest highlight to selectedBudget
+  let nearestIdx = 0;
+  let nearestDist = Infinity;
+  rows.forEach((r, i) => {
+    const d = Math.abs(r.budget - selectedBudget);
+    if (d < nearestDist) {
+      nearestDist = d;
+      nearestIdx = i;
+    }
+  });
+
+  const hitPoints = [];
+  rows.forEach((r, i) => {
+    if (!r.found) return;
+    const x = toX(i);
+    const y = toCostY(r.pathCost);
+    const isSel = i === nearestIdx;
+
+    if (isSel) {
+      ctx.fillStyle = 'rgba(248, 210, 107, 0.28)';
+      ctx.beginPath();
+      ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = isSel ? '#fff0b3' : '#f8d26b';
+    ctx.strokeStyle = '#121720';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y, isSel ? 4.2 : 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    hitPoints.push({ x, y, budget: r.budget, row: r });
+  });
+
+  // Compact axis labels
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#f8d26b';
+  ctx.textAlign = 'right';
+  ctx.fillText(maxCost.toFixed(0), padL - 4, padT + 7);
+  ctx.fillText(minCost.toFixed(0), padL - 4, padT + h);
+
+  ctx.fillStyle = '#40e0c8';
+  ctx.textAlign = 'left';
+  ctx.fillText(String(Math.round(maxRes)), padL + w + 4, padT + 7);
+  ctx.fillText('0', padL + w + 4, padT + h);
+
+  ctx.fillStyle = '#8b95a6';
+  ctx.textAlign = 'left';
+  ctx.fillText(`B=${rows[0].budget}`, padL, cssH - 4);
+  ctx.textAlign = 'center';
+  ctx.fillText(driver === 'memory' ? 'RAM Budget (click point)' : 'Time Budget (click point)', padL + w / 2, cssH - 4);
+  ctx.textAlign = 'right';
+  ctx.fillText(`B=${rows[rows.length - 1].budget}`, padL + w, cssH - 4);
+
+  ctx.restore();
+  return hitPoints;
 }

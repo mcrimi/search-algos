@@ -38,6 +38,29 @@ function heatmapColor(t, alpha = 0.44) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+/**
+ * Thermal color ramp for Annealed Best-First Search:
+ *   T = 1.0 (Hot / Explore)  -> blazing ember orange (#ff6e3f)
+ *   T = 0.5 (Warm / A*)      -> radiant brass gold   (#f8d26b)
+ *   T = 0.0 (Cold / Exploit) -> crisp ice cyan       (#4be8ff)
+ */
+export function thermalRGB(T) {
+  const c = clamp(T, 0, 1);
+  let r, g, b;
+  if (c >= 0.5) {
+    const u = (c - 0.5) * 2;
+    r = Math.round(lerp(248, 255, u));
+    g = Math.round(lerp(210, 110, u));
+    b = Math.round(lerp(107, 63, u));
+  } else {
+    const u = c * 2;
+    r = Math.round(lerp(75, 248, u));
+    g = Math.round(lerp(232, 210, u));
+    b = Math.round(lerp(255, 107, u));
+  }
+  return [r, g, b];
+}
+
 export class TerrainRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -502,8 +525,13 @@ export class TerrainRenderer {
     }
 
     // 4. Subtle Frontier & Explored accents beneath fog (keeps terrain readable!)
+    const temperature =
+      replayer && replayer.metrics && typeof replayer.metrics.temperature === 'number'
+        ? replayer.metrics.temperature
+        : null;
+
     if (cellState) {
-      this._drawFrontierHighlights(ctx, grid, cellState, ts);
+      this._drawFrontierHighlights(ctx, grid, cellState, ts, temperature);
     }
 
     // 5. Warcraft / AoE Soft Fog of War layer!
@@ -550,6 +578,7 @@ export class TerrainRenderer {
         isSecondary: false,
         usesHeuristic,
         targetIdx: grid.goal,
+        temperature,
       });
     }
     if (activeCellB >= 0) {
@@ -557,6 +586,7 @@ export class TerrainRenderer {
         isSecondary: true,
         usesHeuristic: false,
         targetIdx: grid.start,
+        temperature: null,
       });
     }
 
@@ -599,9 +629,10 @@ export class TerrainRenderer {
     }
   }
 
-  _drawFrontierHighlights(ctx, grid, cellState, ts) {
+  _drawFrontierHighlights(ctx, grid, cellState, ts, temperature = null) {
     const { cols } = grid;
     const pulseAlpha = 0.58 + Math.sin(this._pulse) * 0.18;
+    const thermal = temperature !== null ? thermalRGB(temperature) : null;
 
     for (let i = 0; i < grid.size; i++) {
       const st = cellState[i];
@@ -617,6 +648,9 @@ export class TerrainRenderer {
       if (isB) {
         grad.addColorStop(0, `rgba(244, 114, 134, ${pulseAlpha * 0.72})`);
         grad.addColorStop(1, 'rgba(244, 114, 134, 0)');
+      } else if (thermal) {
+        grad.addColorStop(0, `rgba(${thermal[0]}, ${thermal[1]}, ${thermal[2]}, ${pulseAlpha * 0.72})`);
+        grad.addColorStop(1, `rgba(${thermal[0]}, ${thermal[1]}, ${thermal[2]}, 0)`);
       } else {
         grad.addColorStop(0, `rgba(64, 224, 200, ${pulseAlpha * 0.68})`);
         grad.addColorStop(1, 'rgba(64, 224, 200, 0)');
@@ -627,7 +661,11 @@ export class TerrainRenderer {
       ctx.fill();
 
       // Crisp inner frontier pip
-      ctx.fillStyle = isB ? 'rgba(255, 168, 180, 0.92)' : 'rgba(130, 248, 228, 0.92)';
+      ctx.fillStyle = isB
+        ? 'rgba(255, 168, 180, 0.92)'
+        : thermal
+          ? `rgba(${Math.min(255, thermal[0] + 40)}, ${Math.min(255, thermal[1] + 40)}, ${Math.min(255, thermal[2] + 40)}, 0.94)`
+          : 'rgba(130, 248, 228, 0.92)';
       ctx.beginPath();
       ctx.arc(cx, cy, Math.max(2, ts * 0.11), 0, Math.PI * 2);
       ctx.fill();
@@ -860,7 +898,7 @@ export class TerrainRenderer {
     ctx.restore();
   }
 
-  _drawExplorer(ctx, grid, cellIdx, ts, { isSecondary, usesHeuristic, targetIdx }) {
+  _drawExplorer(ctx, grid, cellIdx, ts, { isSecondary, usesHeuristic, targetIdx, temperature = null }) {
     const { x, y } = grid.coords(cellIdx);
     const tx = (x + 0.5) * ts;
     const ty = (y + 0.5) * ts;
@@ -893,8 +931,14 @@ export class TerrainRenderer {
     const cx = pos.x;
     const cy = pos.y;
     const r = ts * 0.34;
-    const primaryColor = isSecondary ? '#f47286' : '#f8d068';
-    const glowColor = isSecondary ? 'rgba(244, 114, 134, 0.52)' : 'rgba(255, 208, 96, 0.58)';
+
+    let primaryColor = isSecondary ? '#f47286' : '#f8d068';
+    let glowColor = isSecondary ? 'rgba(244, 114, 134, 0.52)' : 'rgba(255, 208, 96, 0.58)';
+    if (!isSecondary && temperature !== null) {
+      const [tr, tg, tb] = thermalRGB(temperature);
+      primaryColor = `rgb(${tr}, ${tg}, ${tb})`;
+      glowColor = `rgba(${tr}, ${tg}, ${tb}, 0.65)`;
+    }
 
     ctx.save();
     // Warm torchlight aura

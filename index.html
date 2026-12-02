@@ -27,6 +27,7 @@
       <div class="mode-switch" role="tablist" aria-label="View mode">
         <button type="button" class="mode-btn is-active" data-mode="single" role="tab" aria-selected="true">Explore</button>
         <button type="button" class="mode-btn" data-mode="race" role="tab" aria-selected="false">Race Mode</button>
+        <button type="button" class="mode-btn" data-mode="anneal" role="tab" aria-selected="false">Annealing Lab</button>
       </div>
 
       <div class="view-toggles">
@@ -68,6 +69,12 @@
     <nav id="race-ribbon" class="race-ribbon is-hidden" aria-label="Classic AIMA matchups">
       <span class="group-label">Quick Matchups</span>
       <div class="matchup-pills" id="matchup-pills"></div>
+    </nav>
+
+    <!-- Annealing Lab Experiment Presets Ribbon -->
+    <nav id="anneal-ribbon" class="race-ribbon is-hidden" aria-label="Simulated annealing search presets">
+      <span class="group-label">Annealing Presets</span>
+      <div class="matchup-pills" id="anneal-preset-pills"></div>
     </nav>
 
     <!-- Shared Map & Algorithm Controls Bar -->
@@ -217,6 +224,40 @@
             <button type="button" class="brush-btn" data-brush="goal"><span class="swatch swatch-g">G</span>Citadel</button>
           </div>
         </div>
+
+        <!-- Experiment Analytics Deck (Visible in Annealing Lab directly under the map) -->
+        <div class="anneal-deck is-hidden" id="anneal-deck">
+          <section class="panel-card anneal-bench-card" id="anneal-bench-card">
+            <div class="card-header">
+              <h2>Best-First Spectrum</h2>
+              <span class="memory-model-tag">Same Terrain</span>
+            </div>
+            <table class="bench-table" aria-label="Comparison across compatible Best-First algorithms">
+              <thead>
+                <tr>
+                  <th>Algo</th>
+                  <th>Exp</th>
+                  <th>RAM</th>
+                  <th>Cost</th>
+                  <th>vs C*</th>
+                </tr>
+              </thead>
+              <tbody id="anneal-bench-body"></tbody>
+            </table>
+            <p class="compat-note">
+              Compatible family: BFS, UCS, A*, Weighted A*, Greedy (shared frontier + reached table). Stack-resetting IDS/IDA*/RBFS and dual-frontier Bidirectional use different structures.
+            </p>
+          </section>
+
+          <section class="panel-card anneal-sweep-card" id="anneal-sweep-card">
+            <div class="card-header">
+              <h2>Budget Sweep Curve</h2>
+              <span class="sweep-legend"><i class="leg-line leg-cost"></i>Cost <i class="leg-line leg-res"></i><span id="sweep-res-label">Exp</span></span>
+            </div>
+            <canvas id="sweep-chart" class="sweep-canvas" aria-label="Interactive budget sweep Pareto chart"></canvas>
+            <p class="compat-note">Click any point on the curve to jump straight to that budget and watch the phase transition.</p>
+          </section>
+        </div>
       </section>
 
       <!-- Secondary Racer Column (Visible ONLY in Race Mode) -->
@@ -272,6 +313,25 @@
           <div class="card-header">
             <h2>Memory Meter</h2>
             <span class="memory-model-tag" id="memory-model-tag">Graph RAM</span>
+          </div>
+
+          <!-- Thermal Readout (shown when running Annealed Best-First) -->
+          <div class="thermal-block is-hidden" id="thermal-block">
+            <div class="thermal-head">
+              <div>
+                <span class="thermal-temp mono" id="temp-live">T = 1.00</span>
+                <span class="thermal-regime" id="temp-regime">Hot - UCS Explore</span>
+              </div>
+              <span class="thermal-formula mono" id="temp-formula">1.00g + 0.00h</span>
+            </div>
+            <div class="thermal-track" aria-label="Annealing temperature gauge">
+              <div class="thermal-pin" id="temp-pin"></div>
+            </div>
+            <div class="thermal-axis">
+              <span>0.0 Exploit (Greedy)</span>
+              <span>0.5 A*</span>
+              <span>1.0 Explore</span>
+            </div>
           </div>
 
           <div class="memory-hero">
@@ -353,7 +413,7 @@
         </section>
 
         <!-- Fog & Visual Legend -->
-        <section class="panel-card legend-card">
+        <section class="panel-card legend-card" id="legend-card">
           <div class="legend-grid">
             <span><i class="leg-box leg-unexplored"></i>Unexplored</span>
             <span><i class="leg-box leg-explored"></i>Explored</span>
@@ -364,8 +424,79 @@
           </div>
         </section>
 
+        <!-- Annealing Lab Controls (Anneal Mode Only) -->
+        <section class="panel-card anneal-controls-card is-hidden" id="anneal-controls-card">
+          <div class="card-header">
+            <h2>Annealing Schedule</h2>
+            <span class="aima-tag">Best-First Family</span>
+          </div>
+
+          <div class="anneal-grid">
+            <div class="anneal-row">
+              <span class="anneal-label">Cooling Driver</span>
+              <div class="segmented-mini" id="anneal-driver-group" role="group" aria-label="Cooling driver">
+                <button type="button" class="seg-btn is-active" data-driver="time">Time</button>
+                <button type="button" class="seg-btn" data-driver="memory">Memory</button>
+                <button type="button" class="seg-btn" data-driver="hybrid">Hybrid</button>
+              </div>
+            </div>
+
+            <div class="anneal-row">
+              <span class="anneal-label">Explore Basis</span>
+              <div class="segmented-mini" id="anneal-basis-group" role="group" aria-label="Exploration basis">
+                <button type="button" class="seg-btn is-active" data-basis="ucs">UCS (g)</button>
+                <button type="button" class="seg-btn" data-basis="bfs">BFS (depth)</button>
+              </div>
+            </div>
+
+            <div class="anneal-row">
+              <span class="anneal-label">Schedule</span>
+              <div class="segmented-mini" id="anneal-sched-group" role="group" aria-label="Cooling curve">
+                <button type="button" class="seg-btn is-active" data-sched="cosine">Cosine</button>
+                <button type="button" class="seg-btn" data-sched="exponential">Exp</button>
+                <button type="button" class="seg-btn" data-sched="linear">Linear</button>
+              </div>
+            </div>
+
+            <label class="anneal-slider" id="anneal-time-wrap">
+              <div class="anneal-slider-head">
+                <span>Time Budget (expansions)</span>
+                <strong class="mono" id="anneal-time-val">140</strong>
+              </div>
+              <input type="range" id="anneal-time-slider" min="15" max="540" step="5" value="140">
+            </label>
+
+            <label class="anneal-slider is-hidden" id="anneal-mem-wrap">
+              <div class="anneal-slider-head">
+                <span>RAM Budget (nodes)</span>
+                <strong class="mono" id="anneal-mem-val">210</strong>
+              </div>
+              <input type="range" id="anneal-mem-slider" min="30" max="520" step="5" value="210">
+            </label>
+
+            <label class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span>Min Temp Floor (0 = Greedy, 0.5 = A*)</span>
+                <strong class="mono" id="anneal-mintemp-val">0.00</strong>
+              </div>
+              <input type="range" id="anneal-mintemp-slider" min="0" max="0.5" step="0.05" value="0">
+            </label>
+
+            <div class="anneal-slider">
+              <div class="anneal-slider-head">
+                <span>Boltzmann Thermal Noise</span>
+                <div class="noise-right">
+                  <strong class="mono" id="anneal-noise-val">0.0</strong>
+                  <button type="button" id="btn-reroll-noise" class="btn-mini is-hidden">Re-roll</button>
+                </div>
+              </div>
+              <input type="range" id="anneal-noise-slider" min="0" max="2.0" step="0.1" value="0">
+            </div>
+          </div>
+        </section>
+
         <!-- AIMA Chapter 3 Field Guide -->
-        <section class="panel-card guide-card">
+        <section class="panel-card guide-card" id="guide-card">
           <div class="card-header">
             <h2 id="guide-title">A* Search</h2>
             <span class="aima-tag" id="guide-section">AIMA §3.5.2</span>

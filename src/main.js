@@ -1,8 +1,9 @@
+import { runBudgetSweep } from './algorithms/annealed.js';
 import { ALGORITHMS, computeOptimalBaseline, getAlgorithm } from './algorithms/index.js';
 import { TraceReplayer } from './algorithms/trace.js';
 import { BIOME_INFO, CELL_STATE, HEURISTICS } from './grid.js';
-import { TerrainRenderer } from './renderer.js';
-import { renderMemorySparkline } from './sparkline.js';
+import { TerrainRenderer, thermalRGB } from './renderer.js';
+import { renderMemorySparkline, renderSweepChart } from './sparkline.js';
 import { buildTerrain, TERRAINS } from './terrains.js';
 
 const CLASSIC_MATCHUPS = [
@@ -12,6 +13,66 @@ const CLASSIC_MATCHUPS = [
   { label: 'A* vs IDA*', algoA: 'astar', algoB: 'idastar', terrain: 'forking-passes' },
   { label: 'BFS vs IDS', algoA: 'bfs', algoB: 'ids', terrain: 'branching-canyon' },
   { label: 'UCS vs Bidirectional', algoA: 'ucs', algoB: 'bidirectional', terrain: 'twin-outposts' },
+  { label: 'Annealed vs A*', algoA: 'annealed', algoB: 'astar', terrain: 'mire-and-road' },
+  { label: 'Annealed vs UCS', algoA: 'annealed', algoB: 'ucs', terrain: 'shattered-archipelago' },
+];
+
+const ANNEAL_PRESETS = [
+  {
+    label: 'Time Cooling - Mire & Road',
+    terrain: 'mire-and-road',
+    driver: 'time',
+    schedule: 'cosine',
+    exploreBasis: 'ucs',
+    timeBudget: 140,
+    memoryBudget: 210,
+    minTemp: 0.0,
+    thermalNoise: 0.0,
+  },
+  {
+    label: 'RAM Pressure - Archipelago',
+    terrain: 'shattered-archipelago',
+    driver: 'memory',
+    schedule: 'cosine',
+    exploreBasis: 'ucs',
+    timeBudget: 160,
+    memoryBudget: 210,
+    minTemp: 0.0,
+    thermalNoise: 0.0,
+  },
+  {
+    label: 'Escape U-Trap - Horseshoe',
+    terrain: 'horseshoe-bastion',
+    driver: 'memory',
+    schedule: 'cosine',
+    exploreBasis: 'ucs',
+    timeBudget: 260,
+    memoryBudget: 300,
+    minTemp: 0.0,
+    thermalNoise: 0.0,
+  },
+  {
+    label: 'Boltzmann SA - Alpine Pass',
+    terrain: 'mountain-pass',
+    driver: 'time',
+    schedule: 'exponential',
+    exploreBasis: 'ucs',
+    timeBudget: 180,
+    memoryBudget: 240,
+    minTemp: 0.0,
+    thermalNoise: 1.0,
+  },
+  {
+    label: 'Hybrid Cap - Procedural',
+    terrain: 'procedural-frontier',
+    driver: 'hybrid',
+    schedule: 'cosine',
+    exploreBasis: 'ucs',
+    timeBudget: 160,
+    memoryBudget: 200,
+    minTemp: 0.0,
+    thermalNoise: 0.3,
+  },
 ];
 
 const STATE_LABELS = {
@@ -24,9 +85,10 @@ const STATE_LABELS = {
 };
 
 const state = {
-  mode: 'single', // 'single' | 'race'
+  mode: 'single', // 'single' | 'race' | 'anneal'
   algoA: 'astar',
   algoB: 'ucs',
+  savedSingleAlgo: 'astar',
   terrainId: 'mountain-pass',
   seed: 909,
   autoPairTerrain: true,
@@ -37,6 +99,18 @@ const state = {
   loopGuard: false,
   loopGuardManual: false,
 
+  // Annealing Lab parameters
+  annealDriver: 'time',       // 'time' | 'memory' | 'hybrid'
+  annealSchedule: 'cosine',   // 'cosine' | 'exponential' | 'linear'
+  annealBasis: 'ucs',         // 'ucs' | 'bfs'
+  annealTimeBudget: 140,
+  annealMemoryBudget: 210,
+  annealMinTemp: 0.0,
+  annealNoise: 0.0,
+  annealNoiseSeed: 42,
+  activeAnnealPreset: 0,
+  sweepHitPoints: [],
+
   fogOfWar: true,
   showGoalPin: false,
   showGrid: false,
@@ -44,7 +118,7 @@ const state = {
   brush: 'inspect',
 
   playing: false,
-  speedSlider: 42, // maps smoothly to steps/sec
+  speedSlider: 42,
   stepAccumulator: 0,
   playbackElapsedMs: 0,
 
@@ -67,9 +141,11 @@ const el = {
   workspace: document.getElementById('workspace'),
   algoRibbon: document.getElementById('algo-ribbon'),
   raceRibbon: document.getElementById('race-ribbon'),
+  annealRibbon: document.getElementById('anneal-ribbon'),
   uninformedPills: document.getElementById('uninformed-pills'),
   informedPills: document.getElementById('informed-pills'),
   matchupPills: document.getElementById('matchup-pills'),
+  annealPresetPills: document.getElementById('anneal-preset-pills'),
 
   terrainSelect: document.getElementById('terrain-select'),
   btnNewSeed: document.getElementById('btn-new-seed'),
@@ -125,8 +201,14 @@ const el = {
   speedSlider: document.getElementById('speed-slider'),
   speedLabel: document.getElementById('speed-label'),
 
-  // Single telemetry
+  // Single & Anneal telemetry
   memoryModelTag: document.getElementById('memory-model-tag'),
+  thermalBlock: document.getElementById('thermal-block'),
+  tempLive: document.getElementById('temp-live'),
+  tempRegime: document.getElementById('temp-regime'),
+  tempFormula: document.getElementById('temp-formula'),
+  tempPin: document.getElementById('temp-pin'),
+
   memLive: document.getElementById('mem-live'),
   memPeak: document.getElementById('mem-peak'),
   barReached: document.getElementById('bar-reached'),
@@ -149,7 +231,29 @@ const el = {
   statExtraLabel: document.getElementById('stat-extra-label'),
   statExtra: document.getElementById('stat-extra'),
 
+  // Annealing Lab sidebar & deck cards
+  annealDeck: document.getElementById('anneal-deck'),
+  legendCard: document.getElementById('legend-card'),
+  annealControlsCard: document.getElementById('anneal-controls-card'),
+  annealBenchCard: document.getElementById('anneal-bench-card'),
+  annealSweepCard: document.getElementById('anneal-sweep-card'),
+  annealTimeWrap: document.getElementById('anneal-time-wrap'),
+  annealMemWrap: document.getElementById('anneal-mem-wrap'),
+  annealTimeSlider: document.getElementById('anneal-time-slider'),
+  annealTimeVal: document.getElementById('anneal-time-val'),
+  annealMemSlider: document.getElementById('anneal-mem-slider'),
+  annealMemVal: document.getElementById('anneal-mem-val'),
+  annealMinTempSlider: document.getElementById('anneal-mintemp-slider'),
+  annealMinTempVal: document.getElementById('anneal-mintemp-val'),
+  annealNoiseSlider: document.getElementById('anneal-noise-slider'),
+  annealNoiseVal: document.getElementById('anneal-noise-val'),
+  btnRerollNoise: document.getElementById('btn-reroll-noise'),
+  annealBenchBody: document.getElementById('anneal-bench-body'),
+  sweepChart: document.getElementById('sweep-chart'),
+  sweepResLabel: document.getElementById('sweep-res-label'),
+
   // Guide
+  guideCard: document.getElementById('guide-card'),
   guideTitle: document.getElementById('guide-title'),
   guideSection: document.getElementById('guide-section'),
   guideFormula: document.getElementById('guide-formula'),
@@ -187,7 +291,6 @@ const rendererA = new TerrainRenderer(el.canvasA);
 const rendererB = new TerrainRenderer(el.canvasB);
 
 function stepsPerSecond() {
-  // Exponential feel from 2 steps/s (slider=1) up to 240 steps/s (slider=100)
   const t = (state.speedSlider - 1) / 99;
   return Math.round(2 * Math.pow(120, t));
 }
@@ -201,19 +304,21 @@ function formatTimer(ms) {
 }
 
 function populateControls() {
-  // Algorithm pills (Uninformed vs Informed)
+  // Explore mode pills (pure AIMA Chapter 3 Uninformed + Informed) & Race dropdowns (all incl. Annealed)
   for (const algo of ALGORITHMS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'algo-pill';
-    btn.dataset.algo = algo.id;
-    btn.textContent = algo.shortName;
-    btn.title = `${algo.name} (${algo.aimaSection})`;
-    btn.addEventListener('click', () => selectSingleAlgorithm(algo.id));
-    if (algo.category === 'Uninformed') {
-      el.uninformedPills.appendChild(btn);
-    } else {
-      el.informedPills.appendChild(btn);
+    if (algo.category === 'Uninformed' || algo.category === 'Informed') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'algo-pill';
+      btn.dataset.algo = algo.id;
+      btn.textContent = algo.shortName;
+      btn.title = `${algo.name} (${algo.aimaSection})`;
+      btn.addEventListener('click', () => selectSingleAlgorithm(algo.id));
+      if (algo.category === 'Uninformed') {
+        el.uninformedPills.appendChild(btn);
+      } else {
+        el.informedPills.appendChild(btn);
+      }
     }
 
     const optA = new Option(`${algo.shortName} (${algo.category})`, algo.id);
@@ -233,6 +338,17 @@ function populateControls() {
     el.matchupPills.appendChild(btn);
   });
 
+  // Annealing Lab quick presets
+  ANNEAL_PRESETS.forEach((p, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'matchup-pill';
+    btn.dataset.preset = String(idx);
+    btn.textContent = p.label;
+    btn.addEventListener('click', () => applyAnnealPreset(idx));
+    el.annealPresetPills.appendChild(btn);
+  });
+
   // Terrains
   for (const t of TERRAINS) {
     const opt = new Option(`${t.name} - ${t.subtitle}`, t.id);
@@ -246,15 +362,26 @@ function populateControls() {
 }
 
 function syncControlsUI() {
-  // Mode visibility
   const isRace = state.mode === 'race';
+  const isAnneal = state.mode === 'anneal';
+  const isSingle = state.mode === 'single';
+
   el.workspace.classList.toggle('is-race', isRace);
-  el.algoRibbon.classList.toggle('is-hidden', isRace);
+  el.algoRibbon.classList.toggle('is-hidden', !isSingle);
   el.raceRibbon.classList.toggle('is-hidden', !isRace);
+  el.annealRibbon.classList.toggle('is-hidden', !isAnneal);
+
   el.stageSecondary.classList.toggle('is-hidden', !isRace);
   el.telemetrySidebar.classList.toggle('is-hidden', isRace);
   el.raceHeaderA.classList.toggle('is-hidden', !isRace);
   el.raceMetricsA.classList.toggle('is-hidden', !isRace);
+
+  // Annealing Lab vs Single Explore sidebar & deck cards
+  el.thermalBlock.classList.toggle('is-hidden', !isAnneal);
+  el.annealDeck.classList.toggle('is-hidden', !isAnneal);
+  el.annealControlsCard.classList.toggle('is-hidden', !isAnneal);
+  el.legendCard.classList.toggle('is-hidden', isAnneal);
+  el.guideCard.classList.toggle('is-hidden', isAnneal);
 
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     const active = btn.dataset.mode === state.mode;
@@ -267,20 +394,48 @@ function syncControlsUI() {
     btn.classList.toggle('is-active', btn.dataset.algo === state.algoA);
   });
 
+  // Active anneal preset pill
+  document.querySelectorAll('#anneal-preset-pills .matchup-pill').forEach((btn) => {
+    btn.classList.toggle('is-active', Number(btn.dataset.preset) === state.activeAnnealPreset);
+  });
+
   el.raceAlgoA.value = state.algoA;
   el.raceAlgoB.value = state.algoB;
   el.terrainSelect.value = state.terrainId;
   el.btnNewSeed.classList.toggle('is-hidden', state.terrainId !== 'procedural-frontier');
   el.autoPairTerrain.checked = state.autoPairTerrain;
 
-  document.querySelectorAll('.seg-btn').forEach((btn) => {
+  document.querySelectorAll('[data-diag]').forEach((btn) => {
     btn.classList.toggle('is-active', String(state.allowDiagonal) === btn.dataset.diag);
   });
+
+  // Annealing parameter controls
+  document.querySelectorAll('#anneal-driver-group .seg-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.driver === state.annealDriver);
+  });
+  document.querySelectorAll('#anneal-basis-group .seg-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.basis === state.annealBasis);
+  });
+  document.querySelectorAll('#anneal-sched-group .seg-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.sched === state.annealSchedule);
+  });
+
+  el.annealTimeWrap.classList.toggle('is-hidden', state.annealDriver === 'memory');
+  el.annealMemWrap.classList.toggle('is-hidden', state.annealDriver === 'time');
+  el.annealTimeSlider.value = String(state.annealTimeBudget);
+  el.annealTimeVal.textContent = String(state.annealTimeBudget);
+  el.annealMemSlider.value = String(state.annealMemoryBudget);
+  el.annealMemVal.textContent = String(state.annealMemoryBudget);
+  el.annealMinTempSlider.value = String(state.annealMinTemp);
+  el.annealMinTempVal.textContent = state.annealMinTemp.toFixed(2);
+  el.annealNoiseSlider.value = String(state.annealNoise);
+  el.annealNoiseVal.textContent = state.annealNoise.toFixed(1);
+  el.btnRerollNoise.classList.toggle('is-hidden', state.annealNoise <= 0);
 
   // Contextual algorithm parameters
   const algoA = getAlgorithm(state.algoA);
   const algoB = getAlgorithm(state.algoB);
-  const needsHeuristic = isRace ? (algoA.usesHeuristic || algoB.usesHeuristic) : algoA.usesHeuristic;
+  const needsHeuristic = isAnneal || (isRace ? (algoA.usesHeuristic || algoB.usesHeuristic) : algoA.usesHeuristic);
   const needsWeight = isRace ? (algoA.hasWeight || algoB.hasWeight) : Boolean(algoA.hasWeight);
   const needsDepth = isRace ? (algoA.hasDepthLimit || algoB.hasDepthLimit) : Boolean(algoA.hasDepthLimit);
   const needsLoopGuard = isRace
@@ -304,10 +459,9 @@ function syncControlsUI() {
   el.depthVal.textContent = String(state.depthLimit);
   el.loopguardCheckbox.checked = state.loopGuard;
 
-  // Speed label
   el.speedLabel.textContent = `${stepsPerSecond()}/s`;
 
-  // Field Guide for primary algorithm
+  // Field Guide for Explore mode
   el.guideTitle.textContent = algoA.name;
   el.guideSection.textContent = algoA.aimaSection;
   el.guideFormula.textContent = algoA.formula;
@@ -319,8 +473,15 @@ function syncControlsUI() {
   el.guideComplete.textContent = algoA.complete;
   el.guideOptimal.textContent = algoA.optimal;
 
-  // Memory model badge
-  if (algoA.memoryModel === 'tree' && !state.loopGuard) {
+  // Memory model tag
+  if (isAnneal) {
+    el.memoryModelTag.textContent =
+      state.annealDriver === 'memory'
+        ? `RAM Cap ${state.annealMemoryBudget}`
+        : state.annealDriver === 'time'
+          ? `Time Cap ${state.annealTimeBudget}`
+          : `Hybrid ${state.annealTimeBudget}t / ${state.annealMemoryBudget}m`;
+  } else if (algoA.memoryModel === 'tree' && !state.loopGuard) {
     el.memoryModelTag.textContent = 'Tree RAM O(bd)';
   } else if (algoA.memoryModel === 'tree' && state.loopGuard) {
     el.memoryModelTag.textContent = 'Loop-Guarded';
@@ -356,13 +517,92 @@ function runSingleAlgo(algoId) {
     weight: state.weight,
     depthLimit: state.depthLimit,
     loopGuard: state.loopGuard,
+    // Annealing parameters (used when algoId === 'annealed')
+    driver: state.annealDriver,
+    schedule: state.annealSchedule,
+    exploreBasis: state.annealBasis,
+    timeBudget: state.annealTimeBudget,
+    memoryBudget: state.annealMemoryBudget,
+    minTemp: state.annealMinTemp,
+    thermalNoise: state.annealNoise,
+    noiseSeed: state.annealNoiseSeed,
+  });
+}
+
+function updateAnnealAnalytics() {
+  if (state.mode !== 'anneal' || !state.grid || !state.resultA) return;
+
+  // 1. Live Best-First Family Comparison Table
+  const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
+  const bfs = runSingleAlgo('bfs');
+  const ucs = runSingleAlgo('ucs');
+  const astar = runSingleAlgo('astar');
+  const greedy = runSingleAlgo('greedy');
+  const ann = state.resultA;
+
+  const rows = [
+    { name: 'BFS (hop)', res: bfs, isAnn: false },
+    { name: 'UCS (T=1)', res: ucs, isAnn: false },
+    { name: 'A* (T=0.5)', res: astar, isAnn: false },
+    { name: 'Annealed', res: ann, isAnn: true },
+    { name: 'Greedy (T=0)', res: greedy, isAnn: false },
+  ];
+
+  el.annealBenchBody.innerHTML = '';
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    if (row.isAnn) tr.className = 'is-annealed';
+    const costStr = row.res.found ? row.res.pathCost.toFixed(1) : 'None';
+    let vsStr = '-';
+    let vsClass = '';
+    if (row.res.found && Number.isFinite(optCost)) {
+      const diff = row.res.pathCost - optCost;
+      if (Math.abs(diff) < 1e-3) {
+        vsStr = 'Opt';
+        vsClass = 'bench-opt';
+      } else {
+        vsStr = `+${Math.round((diff / optCost) * 100)}%`;
+        vsClass = 'bench-sub';
+      }
+    }
+
+    tr.innerHTML = `
+      <td>${row.name}</td>
+      <td>${row.res.nodesExpanded}</td>
+      <td>${row.res.peakMemory}</td>
+      <td>${costStr}</td>
+      <td class="${vsClass}">${vsStr}</td>
+    `;
+    el.annealBenchBody.appendChild(tr);
+  }
+
+  // 2. Interactive Budget Sweep Pareto Chart
+  const sweepDriver = state.annealDriver === 'memory' ? 'memory' : 'time';
+  el.sweepResLabel.textContent = sweepDriver === 'memory' ? 'RAM' : 'Exp';
+  const sweepRows = runBudgetSweep(state.grid, {
+    allowDiagonal: state.allowDiagonal,
+    heuristic: state.heuristic,
+    driver: sweepDriver,
+    schedule: state.annealSchedule,
+    exploreBasis: state.annealBasis,
+    minTemp: state.annealMinTemp,
+    thermalNoise: state.annealNoise,
+    noiseSeed: state.annealNoiseSeed,
+  });
+
+  const selectedBudget = sweepDriver === 'memory' ? state.annealMemoryBudget : state.annealTimeBudget;
+  state.sweepHitPoints = renderSweepChart(el.sweepChart, sweepRows, {
+    optimalCost: optCost,
+    selectedBudget,
+    driver: sweepDriver,
   });
 }
 
 function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
   state.baseline = computeOptimalBaseline(state.grid, state.allowDiagonal);
 
-  state.resultA = runSingleAlgo(state.algoA);
+  const primaryAlgo = state.mode === 'anneal' ? 'annealed' : state.algoA;
+  state.resultA = runSingleAlgo(primaryAlgo);
   state.replayerA = new TraceReplayer(state.resultA.trace);
 
   if (state.mode === 'race') {
@@ -389,6 +629,9 @@ function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
   syncControlsUI();
   updatePlayButton();
   updateTelemetry();
+  if (state.mode === 'anneal') {
+    requestAnimationFrame(() => updateAnnealAnalytics());
+  }
 }
 
 function seekStep(step) {
@@ -410,6 +653,14 @@ function updateBoundPill(pillEl, m) {
     pillEl.classList.add('is-hidden');
     return;
   }
+  if (typeof m.temperature === 'number') {
+    pillEl.textContent = `T = ${m.temperature.toFixed(2)} | ${m.regimeLabel || 'Annealing'}`;
+    const [r, g, b] = thermalRGB(m.temperature);
+    pillEl.style.color = `rgb(${r}, ${g}, ${b})`;
+    pillEl.classList.remove('is-hidden');
+    return;
+  }
+  pillEl.style.color = '';
   const parts = [];
   if (m.iteration !== null && m.iteration !== undefined) {
     parts.push(`Wave #${m.iteration}`);
@@ -435,19 +686,30 @@ function updateBoundPill(pillEl, m) {
 function updateTelemetry() {
   const gridSize = state.grid ? state.grid.size : 704;
 
-  // Primary status pill
   const mA = state.replayerA ? state.replayerA.metrics : null;
   if (mA) {
     el.statusPillA.textContent = mA.statusText || 'Exploring...';
     updateBoundPill(el.boundPillA, mA);
   }
 
-  if (state.mode === 'single') {
+  if (state.mode !== 'race') {
     const res = state.resultA;
     const rep = state.replayerA;
     if (!res || !rep || !mA) return;
 
     const atEnd = rep.currentStep >= rep.totalSteps - 1;
+
+    // Thermal Gauge (Annealing Lab)
+    if (state.mode === 'anneal' && typeof mA.temperature === 'number') {
+      const T = mA.temperature;
+      const [r, g, b] = thermalRGB(T);
+      el.tempLive.textContent = `T = ${T.toFixed(2)}`;
+      el.tempLive.style.color = `rgb(${r}, ${g}, ${b})`;
+      el.tempRegime.textContent = mA.regimeLabel || '';
+      const baseSym = state.annealBasis === 'bfs' ? 'd' : 'g';
+      el.tempFormula.textContent = `${T.toFixed(2)}${baseSym} + ${(1 - T).toFixed(2)}h`;
+      el.tempPin.style.left = `${(T * 100).toFixed(1)}%`;
+    }
 
     // Memory Meter
     el.memLive.textContent = String(mA.currentMemory);
@@ -456,7 +718,6 @@ function updateTelemetry() {
     el.memReached.textContent = String(mA.reachedSize);
     el.memCapacity.textContent = String(gridSize);
 
-    // Split bar proportionally: reached-minus-frontier (closed) + frontier
     const closedCount = Math.max(0, mA.currentMemory - mA.frontierSize);
     const frontierCount = Math.min(mA.currentMemory, mA.frontierSize);
     const reachedPct = Math.min(100, (closedCount / gridSize) * 100);
@@ -468,8 +729,21 @@ function updateTelemetry() {
     el.barPeakPin.style.left = `${peakPct.toFixed(1)}%`;
 
     const hasResets = res.trace.memoryHistory.some((h) => h.isReset);
-    el.sparkNote.classList.toggle('is-hidden', !hasResets);
-    renderMemorySparkline(el.memorySparkline, res.trace.memoryHistory, rep.currentStep);
+    if (state.mode === 'anneal') {
+      el.sparkNote.textContent =
+        state.annealDriver === 'time' ? 'orange->cyan = T(step)' : 'dashed = RAM budget, color = T';
+      el.sparkNote.classList.remove('is-hidden');
+    } else {
+      el.sparkNote.textContent = 'gold ticks = memory reset';
+      el.sparkNote.classList.toggle('is-hidden', !hasResets);
+    }
+
+    renderMemorySparkline(el.memorySparkline, res.trace.memoryHistory, rep.currentStep, null, {
+      ramBudgetLine:
+        state.mode === 'anneal' && (state.annealDriver === 'memory' || state.annealDriver === 'hybrid')
+          ? state.annealMemoryBudget
+          : null,
+    });
 
     // Timer & Telemetry
     el.playbackTimer.textContent = formatTimer(state.playbackElapsedMs);
@@ -516,7 +790,12 @@ function updateTelemetry() {
       el.optimalityPill.className = 'pill-badge';
     }
 
-    if (mA.bound !== null && mA.bound !== undefined) {
+    if (typeof mA.temperature === 'number') {
+      el.statExtraLabel.textContent = 'Effective W_h/W_e';
+      el.statExtra.textContent = Number.isFinite(mA.effectiveWeight)
+        ? mA.effectiveWeight.toFixed(2)
+        : 'INF (Greedy)';
+    } else if (mA.bound !== null && mA.bound !== undefined) {
       el.statExtraLabel.textContent = mA.iteration ? `Wave #${mA.iteration} Bound` : 'Active Bound';
       el.statExtra.textContent = Number.isFinite(mA.bound) ? mA.bound.toFixed(1) : 'INF';
     } else {
@@ -524,7 +803,7 @@ function updateTelemetry() {
       el.statExtra.textContent = String(mA.frontierSize);
     }
   } else {
-    // Race mode dual telemetry with shared Y-scale sparklines!
+    // Race mode dual telemetry with shared Y-scale sparklines
     const mB = state.replayerB ? state.replayerB.metrics : null;
     if (mB) {
       el.statusPillB.textContent = mB.statusText || 'Exploring...';
@@ -597,7 +876,6 @@ function updateTelemetry() {
       status: el.raceStatusB,
     });
 
-    // Head-to-head verdict text
     if (state.resultA && state.resultB) {
       const a = state.resultA;
       const b = state.resultB;
@@ -657,6 +935,7 @@ function updateHoverInspector(pillEl, replayer, idx) {
 
 function selectSingleAlgorithm(algoId) {
   state.algoA = algoId;
+  state.savedSingleAlgo = algoId;
   const algo = getAlgorithm(algoId);
   if (state.autoPairTerrain && algo.signatureTerrain !== state.terrainId) {
     state.loopGuardManual = false;
@@ -673,24 +952,56 @@ function applyMatchup(index) {
   state.algoB = m.algoB;
   state.loopGuardManual = false;
 
-  document.querySelectorAll('.matchup-pill').forEach((btn) => {
+  document.querySelectorAll('#matchup-pills .matchup-pill').forEach((btn) => {
     btn.classList.toggle('is-active', Number(btn.dataset.matchup) === index);
   });
 
   loadTerrain(m.terrain, { autoRun: true });
 }
 
+function applyAnnealPreset(index) {
+  const p = ANNEAL_PRESETS[index];
+  if (!p) return;
+  state.activeAnnealPreset = index;
+  state.annealDriver = p.driver;
+  state.annealSchedule = p.schedule;
+  state.annealBasis = p.exploreBasis;
+  state.annealTimeBudget = p.timeBudget;
+  state.annealMemoryBudget = p.memoryBudget;
+  state.annealMinTemp = p.minTemp;
+  state.annealNoise = p.thermalNoise;
+  state.loopGuardManual = false;
+
+  loadTerrain(p.terrain, { autoRun: true });
+}
+
 function setMode(nextMode) {
   if (state.mode === nextMode) return;
+  if (state.mode === 'single') {
+    state.savedSingleAlgo = state.algoA;
+  }
   state.mode = nextMode;
+
+  if (nextMode === 'single' && state.algoA === 'annealed') {
+    state.algoA = state.savedSingleAlgo || 'astar';
+  }
+
   syncControlsUI();
 
   if (nextMode === 'race') {
-    // Resize after unhiding secondary column
     requestAnimationFrame(() => {
       rendererA.resize();
       rendererB.resize();
       recomputeSearches({ autoPlay: true });
+    });
+  } else if (nextMode === 'anneal') {
+    requestAnimationFrame(() => {
+      rendererA.resize();
+      if (state.activeAnnealPreset >= 0 && state.terrainId === 'mountain-pass') {
+        applyAnnealPreset(0);
+      } else {
+        recomputeSearches({ autoPlay: true });
+      }
     });
   } else {
     requestAnimationFrame(() => {
@@ -793,6 +1104,7 @@ function bindEvents() {
   // Terrain & options
   el.terrainSelect.addEventListener('change', (e) => {
     state.loopGuardManual = false;
+    state.activeAnnealPreset = -1;
     loadTerrain(e.target.value, { autoRun: true });
   });
 
@@ -810,7 +1122,7 @@ function bindEvents() {
     state.autoPairTerrain = e.target.checked;
   });
 
-  document.querySelectorAll('.seg-btn').forEach((btn) => {
+  document.querySelectorAll('[data-diag]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.allowDiagonal = btn.dataset.diag === 'true';
       recomputeSearches({ autoPlay: true });
@@ -840,16 +1152,99 @@ function bindEvents() {
     recomputeSearches({ autoPlay: true });
   });
 
+  // Annealing Lab controls
+  document.querySelectorAll('#anneal-driver-group .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.annealDriver = btn.dataset.driver;
+      state.activeAnnealPreset = -1;
+      recomputeSearches({ autoPlay: true });
+    });
+  });
+
+  document.querySelectorAll('#anneal-basis-group .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.annealBasis = btn.dataset.basis;
+      state.activeAnnealPreset = -1;
+      recomputeSearches({ autoPlay: true });
+    });
+  });
+
+  document.querySelectorAll('#anneal-sched-group .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.annealSchedule = btn.dataset.sched;
+      state.activeAnnealPreset = -1;
+      recomputeSearches({ autoPlay: true });
+    });
+  });
+
+  el.annealTimeSlider.addEventListener('input', (e) => {
+    state.annealTimeBudget = Number(e.target.value);
+    state.activeAnnealPreset = -1;
+    el.annealTimeVal.textContent = String(state.annealTimeBudget);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.annealMemSlider.addEventListener('input', (e) => {
+    state.annealMemoryBudget = Number(e.target.value);
+    state.activeAnnealPreset = -1;
+    el.annealMemVal.textContent = String(state.annealMemoryBudget);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.annealMinTempSlider.addEventListener('input', (e) => {
+    state.annealMinTemp = Number(e.target.value);
+    state.activeAnnealPreset = -1;
+    el.annealMinTempVal.textContent = state.annealMinTemp.toFixed(2);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.annealNoiseSlider.addEventListener('input', (e) => {
+    state.annealNoise = Number(e.target.value);
+    state.activeAnnealPreset = -1;
+    el.annealNoiseVal.textContent = state.annealNoise.toFixed(1);
+    recomputeSearches({ autoPlay: true });
+  });
+
+  el.btnRerollNoise.addEventListener('click', () => {
+    state.annealNoiseSeed = (state.annealNoiseSeed * 1664525 + 1013904223) >>> 0;
+    recomputeSearches({ autoPlay: true });
+  });
+
+  // Clickable Budget Sweep Pareto Chart
+  el.sweepChart.addEventListener('click', (e) => {
+    if (!state.sweepHitPoints || state.sweepHitPoints.length === 0) return;
+    const rect = el.sweepChart.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    let best = state.sweepHitPoints[0];
+    let bestDist = Infinity;
+    for (const pt of state.sweepHitPoints) {
+      const d = Math.abs(pt.x - cx);
+      if (d < bestDist) {
+        bestDist = d;
+        best = pt;
+      }
+    }
+    if (best) {
+      if (state.annealDriver === 'memory') {
+        state.annealMemoryBudget = best.budget;
+      } else {
+        state.annealTimeBudget = best.budget;
+      }
+      state.activeAnnealPreset = -1;
+      recomputeSearches({ autoPlay: true });
+    }
+  });
+
   // Race algorithm selectors
   el.raceAlgoA.addEventListener('change', (e) => {
     state.algoA = e.target.value;
-    document.querySelectorAll('.matchup-pill').forEach((b) => b.classList.remove('is-active'));
+    document.querySelectorAll('#matchup-pills .matchup-pill').forEach((b) => b.classList.remove('is-active'));
     recomputeSearches({ autoPlay: true });
   });
 
   el.raceAlgoB.addEventListener('change', (e) => {
     state.algoB = e.target.value;
-    document.querySelectorAll('.matchup-pill').forEach((b) => b.classList.remove('is-active'));
+    document.querySelectorAll('#matchup-pills .matchup-pill').forEach((b) => b.classList.remove('is-active'));
     recomputeSearches({ autoPlay: true });
   });
 
@@ -942,6 +1337,7 @@ function bindEvents() {
       rendererA.resize();
       if (state.mode === 'race') rendererB.resize();
       updateTelemetry();
+      if (state.mode === 'anneal') updateAnnealAnalytics();
     }, 80);
   });
 }
@@ -966,13 +1362,12 @@ function tick(now) {
         updatePlayButton();
         updateTelemetry();
       }
-    } else if (state.mode === 'single') {
-      // Keep smooth timer readout ticking between slow steps
+    } else if (state.mode !== 'race') {
       el.playbackTimer.textContent = formatTimer(state.playbackElapsedMs);
     }
   }
 
-  const algoA = getAlgorithm(state.algoA);
+  const algoA = getAlgorithm(state.mode === 'anneal' ? 'annealed' : state.algoA);
   rendererA.render({
     replayer: state.replayerA,
     result: state.resultA,
