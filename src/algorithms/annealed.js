@@ -54,12 +54,14 @@ export function classifyRegime(T, exploreBasis = 'ucs') {
 export function runAnnealedBestFirst(grid, {
   allowDiagonal = true,
   heuristic = 'octile',
+  direction = 'cool',     // 'cool' (Explore -> Exploit) | 'heat' (Exploit -> Explore, Pohl/ARA*-style)
   driver = 'time',        // 'time' | 'memory' | 'hybrid'
   schedule = 'cosine',    // 'cosine' | 'exponential' | 'linear'
   exploreBasis = 'ucs',   // 'ucs' | 'bfs'
   timeBudget = 160,
   memoryBudget = 200,
-  minTemp = 0.0,          // 0.0 = Greedy floor, 0.5 = A* floor
+  minTemp = 0.0,          // Cool floor: 0.0 = Greedy, 0.5 = A*
+  maxTemp = 0.5,          // Heat ceiling: 0.5 = A* (Pohl/ARA*), 1.0 = UCS/BFS
   thermalNoise = 0.0,     // 0.0 = deterministic morph, > 0 = Boltzmann SA sampling
   noiseSeed = 42,
 } = {}) {
@@ -69,6 +71,7 @@ export function runAnnealedBestFirst(grid, {
   const goal = grid.goal;
   const minCost = grid.minPassableCost();
   const rng = mulberry32(noiseSeed);
+  const algorithmId = direction === 'heat' ? 'annealed-heat' : 'annealed';
 
   const evalH = (idx) => computeHeuristic(grid, heuristic, idx, goal);
   const exploreTerm = (g, depth) => (exploreBasis === 'bfs' ? depth * minCost : g);
@@ -85,7 +88,11 @@ export function runAnnealedBestFirst(grid, {
       p = Math.max(pt, pm);
     }
     const c = coolingCurve(p, schedule);
-    const T = minTemp + (1 - minTemp) * c;
+    // Cool: 1.0 -> minTemp as p: 0 -> 1
+    // Heat: 0.0 -> maxTemp as p: 0 -> 1 (Pohl / ARA*-style tightening toward exploration/optimality)
+    const T = direction === 'heat'
+      ? maxTemp * (1 - c)
+      : minTemp + (1 - minTemp) * c;
     return { T, p };
   };
 
@@ -125,7 +132,7 @@ export function runAnnealedBestFirst(grid, {
       statusText: 'Goal reached at camp',
     });
     return {
-      algorithmId: 'annealed',
+      algorithmId,
       found: true,
       cutoff: false,
       stepLimitHit: false,
@@ -155,7 +162,9 @@ export function runAnnealedBestFirst(grid, {
     effectiveWeight: initState.T > 1e-4 ? (1 - initState.T) / initState.T : Infinity,
     regimeLabel: classifyRegime(initState.T, exploreBasis),
     resourceProgress: initState.p,
-    statusText: `Hot start (T = ${initState.T.toFixed(2)}) - broad exploration`,
+    statusText: direction === 'heat'
+      ? `Cold start (T = ${initState.T.toFixed(2)}) - greedy exploitation`
+      : `Hot start (T = ${initState.T.toFixed(2)}) - broad exploration`,
   });
 
   let finalT = initState.T;
@@ -308,7 +317,7 @@ export function runAnnealedBestFirst(grid, {
   }
 
   return {
-    algorithmId: 'annealed',
+    algorithmId,
     found,
     cutoff: false,
     stepLimitHit: false,
@@ -331,10 +340,12 @@ export function runAnnealedBestFirst(grid, {
 export function runBudgetSweep(grid, {
   allowDiagonal = true,
   heuristic = 'octile',
+  direction = 'cool',
   driver = 'time',
   schedule = 'cosine',
   exploreBasis = 'ucs',
   minTemp = 0.0,
+  maxTemp = 0.5,
   thermalNoise = 0.0,
   noiseSeed = 42,
 } = {}) {
@@ -346,12 +357,14 @@ export function runBudgetSweep(grid, {
     const res = runAnnealedBestFirst(grid, {
       allowDiagonal,
       heuristic,
+      direction,
       driver: driver === 'hybrid' ? 'time' : driver,
       schedule,
       exploreBasis,
       timeBudget: budget,
       memoryBudget: budget,
       minTemp,
+      maxTemp,
       thermalNoise,
       noiseSeed,
     });

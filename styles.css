@@ -1367,9 +1367,22 @@ select:focus-visible {
   background: var(--gold-bright);
 }
 
+.leg-rev {
+  background: #ba94ff;
+  margin-left: 4px;
+}
+
 .leg-res {
   background: var(--teal);
   margin-left: 4px;
+}
+
+.bench-table tr.is-annealed-alt {
+  background: rgba(186, 148, 255, 0.11);
+}
+
+.bench-table tr.is-annealed-alt td:first-child {
+  color: #cbb0ff;
 }
 
 .sweep-canvas {

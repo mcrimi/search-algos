@@ -275,14 +275,14 @@ export const ALGORITHMS = [
     },
   },
 
-  // Experimental Hybrid (Best-First Family + Simulated Annealing Cooling)
+  // Experimental Hybrids (Best-First Family + Temperature Schedules)
   {
     id: 'annealed',
-    name: 'Annealed Best-First',
-    shortName: 'Annealed',
+    name: 'Annealed Cool (Explore -> Exploit)',
+    shortName: 'Annealed Cool',
     category: 'Hybrid',
     aimaSection: 'Experiment',
-    formula: 'f_T(n) = T·e(n) + (1-T)·h(n)',
+    formula: 'f_T(n) = T·e(n) + (1-T)·h(n)  [T: 1->0]',
     frontierType: 'Live-Scored Frontier',
     timeComplexity: 'Adapts with budget',
     spaceComplexity: 'Bounded by cooling',
@@ -292,13 +292,38 @@ export const ALGORITHMS = [
     supportsLoopGuard: false,
     isAnnealed: true,
     memoryModel: 'graph',
+    signatureTerrain: 'mire-and-road',
+    summary:
+      'Starts hot in broad exploration (UCS or BFS) and cools toward greedy exploitation as time or memory pressure rises.',
+    watchFor:
+      'Watch the scout lantern cool from hot ember (clearing early traps) through gold (A*) to ice-cyan (greedy sprint).',
+    run(grid, opts) {
+      return runAnnealedBestFirst(grid, { ...opts, direction: 'cool' });
+    },
+  },
+  {
+    id: 'annealed-heat',
+    name: 'Annealed Heat (Exploit -> Explore)',
+    shortName: 'Annealed Heat',
+    category: 'Hybrid',
+    aimaSection: 'Experiment',
+    formula: 'f_T(n) = T·e(n) + (1-T)·h(n)  [T: 0->1]',
+    frontierType: 'Live-Scored Frontier',
+    timeComplexity: 'Fast on open maps',
+    spaceComplexity: 'Grows if trapped',
+    complete: 'Yes',
+    optimal: 'Tightens if search stalls',
+    usesHeuristic: true,
+    supportsLoopGuard: false,
+    isAnnealed: true,
+    memoryModel: 'graph',
     signatureTerrain: 'horseshoe-bastion',
     summary:
-      'Starts hot in broad exploration (UCS or BFS) and cools toward exploitation (A* -> Weighted A* -> Greedy) as time or memory pressure rises.',
+      'Pohl / ARA*-style reverse schedule: starts frozen in greedy exploitation and heats toward A* / UCS if obstacles stall progress.',
     watchFor:
-      'Watch the scout lantern shift from hot ember (exploring around traps) through gold (A*) to ice-cyan (greedy sprint).',
+      'Starts icy greedy; when trapped inside a concave cliff pocket, rising T thaws the frontier to route around the barrier.',
     run(grid, opts) {
-      return runAnnealedBestFirst(grid, opts);
+      return runAnnealedBestFirst(grid, { ...opts, direction: 'heat' });
     },
   },
 ];

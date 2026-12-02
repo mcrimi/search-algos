@@ -174,7 +174,11 @@ export function renderMemorySparkline(
  * Renders an interactive Budget Sweep Pareto chart (Path Cost vs. Resource Spent)
  * and returns clickable hit points [{ x, y, budget, row }] in CSS pixels.
  */
-export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, driver = 'time' }) {
+export function renderSweepChart(
+  canvas,
+  rows,
+  { optimalCost, selectedBudget, driver = 'time', compareRows = null } = {},
+) {
   if (!canvas || !rows || rows.length === 0) return [];
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -198,6 +202,9 @@ export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, dr
   const h = Math.max(30, cssH - padT - padB);
 
   const valid = rows.filter((r) => r.found && Number.isFinite(r.pathCost));
+  const validComp = compareRows ? compareRows.filter((r) => r.found && Number.isFinite(r.pathCost)) : [];
+  const allCostPoints = valid.concat(validComp);
+
   if (valid.length === 0) {
     ctx.fillStyle = '#98a2b3';
     ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
@@ -206,8 +213,8 @@ export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, dr
     return [];
   }
 
-  const minCost = Math.min(optimalCost || Infinity, ...valid.map((r) => r.pathCost)) * 0.94;
-  const maxCost = Math.max(...valid.map((r) => r.pathCost)) * 1.04;
+  const minCost = Math.min(optimalCost || Infinity, ...allCostPoints.map((r) => r.pathCost)) * 0.94;
+  const maxCost = Math.max(...allCostPoints.map((r) => r.pathCost)) * 1.04;
   const costSpan = Math.max(1, maxCost - minCost);
 
   const resourceVal = (r) => (driver === 'memory' ? r.peakMemory : r.nodesExpanded);
@@ -242,9 +249,9 @@ export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, dr
     ctx.restore();
   }
 
-  // Secondary metric shaded area (Peak RAM or Expansions)
+  // Secondary metric shaded area (Peak RAM or Expansions for active direction)
   const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + h);
-  areaGrad.addColorStop(0, 'rgba(64, 224, 200, 0.24)');
+  areaGrad.addColorStop(0, 'rgba(64, 224, 200, 0.22)');
   areaGrad.addColorStop(1, 'rgba(64, 224, 200, 0.02)');
 
   ctx.beginPath();
@@ -257,8 +264,8 @@ export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, dr
   ctx.fillStyle = areaGrad;
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(64, 224, 200, 0.72)';
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(64, 224, 200, 0.68)';
+  ctx.lineWidth = 1.35;
   ctx.beginPath();
   rows.forEach((r, i) => {
     const x = toX(i);
@@ -268,16 +275,44 @@ export function renderSweepChart(canvas, rows, { optimalCost, selectedBudget, dr
   });
   ctx.stroke();
 
-  // Primary metric line: Path Cost (Gold)
+  // Opposite-direction comparison Cost curve (dashed violet-rose)
+  if (compareRows && compareRows.length === rows.length) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(186, 148, 255, 0.85)';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    let started = false;
+    compareRows.forEach((r, i) => {
+      if (!r.found) return;
+      const x = toX(i);
+      const y = toCostY(r.pathCost);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Primary metric line: Active Direction Path Cost (Gold)
   ctx.strokeStyle = '#f8d26b';
   ctx.lineWidth = 2;
   ctx.beginPath();
+  let startedMain = false;
   rows.forEach((r, i) => {
     if (!r.found) return;
     const x = toX(i);
     const y = toCostY(r.pathCost);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    if (!startedMain) {
+      ctx.moveTo(x, y);
+      startedMain = true;
+    } else {
+      ctx.lineTo(x, y);
+    }
   });
   ctx.stroke();
 

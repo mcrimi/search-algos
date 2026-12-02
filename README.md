@@ -22,20 +22,21 @@ Each algorithm sends a scout across a continuous-looking discrete terrain shroud
 - **RBFS** - linear-space best-first search that unwinds, forgets, and switches branches when costs overtake the best alternative (`The Forking Passes`)
 
 ### Experimental Hybrid (Annealing Lab)
-- **Annealed Best-First Search** - unifies the compatible Best-First family (`BFS` / `UCS` -> `A*` -> `Weighted A*` -> `Greedy`), all of which share the same open frontier and reached table, under a live cooling temperature `T` in `[minTemp, 1.0]`:
+- **Annealed Best-First Search** - unifies the compatible Best-First family (`BFS` / `UCS` -> `A*` -> `Weighted A*` -> `Greedy`), all of which share the same open frontier and reached table, under a live temperature `T` in `[0, 1]`:
   `f_T(n) = T * explore(n) + (1 - T) * h(n)`
-  - **Time Cooling:** cools from broad exploration (`T = 1`) toward greedy exploitation (`T = 0`) as expansions approach a step budget.
-  - **Memory Cooling:** uses live RAM pressure (`reached / memoryBudget`) to cool temperature as memory fills up.
-  - **Hybrid Cooling:** reacts to whichever resource tightens first (`max(timePressure, memoryPressure)`).
-  - **Boltzmann Thermal Noise:** optional seeded softmax sampling over the frontier proportional to `T`, crystallizing into deterministic exploitation as `T` drops.
-  - **Best-First Spectrum & Budget Sweep Curve:** live side-by-side table against `BFS`, `UCS`, `A*`, and `Greedy` on the same map, paired with a clickable 12-point Pareto chart plotting Path Cost vs. Expansions / Peak RAM.
+  - **Bidirectional Schedule (`Cool` vs. `Heat`):**
+    - `Cool (Explore -> Exploit, T: 1 -> minTemp)` - deadline / SA-style cooling from broad exploration into greedy exploitation.
+    - `Heat (Exploit -> Explore, T: 0 -> maxTemp)` - Pohl / ARA\*-style reverse schedule starting greedy and warming toward `A*` (`0.5`) or `UCS` (`1.0`) if traps stall progress.
+  - **Time, Memory, or Hybrid Drivers:** drive `T` by expansion budget (`Time`), live RAM pressure (`Memory`), or `max(timePressure, memoryPressure)` (`Hybrid`).
+  - **Boltzmann Thermal Noise:** optional seeded softmax sampling over the frontier proportional to `T`.
+  - **Best-First Spectrum & Dual Budget Sweep Curve:** live side-by-side table showing both `Cool` and `Heat` beside `BFS`, `UCS`, `A*`, and `Greedy`, paired with a clickable 12-point crossover chart plotting both directions' Path Cost curves on the same axis.
 
 ## Features
 
 - **Fog of War** - smooth radial visibility matching unexplored, explored, forgotten (freed from RAM), and live frontier states. Toggle off anytime (`F`) to inspect the full terrain.
-- **Memory Meter & Sparkline** - live RAM gauge showing Frontier vs. Reached nodes, peak high-water mark, and a timeline sparkline with gold markers on every IDS / IDA\* memory reset and a live cooling `T(step)` overlay in Annealing Lab.
+- **Memory Meter & Sparkline** - live RAM gauge showing Frontier vs. Reached nodes, peak high-water mark, and a timeline sparkline with gold markers on every IDS / IDA\* memory reset and a live `T(step)` overlay in Annealing Lab.
 - **Timer & Telemetry** - live playback timer, raw algorithm CPU time in milliseconds, node expansion/generation counts, path cost `g(n)` against the exact optimal reference, and hover tile inspection.
-- **Race Mode** - side-by-side comparison of any two algorithms on the exact same terrain with shared-scale Memory Meters and one-click matchups (`BFS vs UCS`, `UCS vs A*`, `Greedy vs A*`, `A* vs IDA*`, `BFS vs IDS`, `UCS vs Bidirectional`, `Annealed vs A*`, `Annealed vs UCS`).
+- **Race Mode** - side-by-side comparison of any two algorithms on the exact same terrain with shared-scale Memory Meters and one-click matchups (`BFS vs UCS`, `UCS vs A*`, `Greedy vs A*`, `A* vs IDA*`, `BFS vs IDS`, `UCS vs Bidirectional`, `Cool vs Heat (Horseshoe)`, `Cool vs Heat (Mire)`, `Annealed vs A*`).
 - **Terrain Sculptor** - paint Trade Roads (`1.0`), Meadows (`1.5`), Hills (`2.3`), Forests (`3.2`), Swamps (`5.5`), and impassable Cliffs (`∞`), or relocate Camp (`S`) and Citadel (`G`) directly on the map.
 - **Timeline Scrubber & Controls** - play/pause (`Space`), step forward/back (`ArrowRight` / `ArrowLeft`), restart (`R`), scrub anywhere in the search trace, switch between 8-way and 4-way movement, and compare admissible vs. inadmissible heuristics (`Octile`, `Euclidean`, `Manhattan`, `Zero`).
 

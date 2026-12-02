@@ -296,3 +296,45 @@ test('Annealed Best-First reproduces UCS, A*, and Greedy limits and cools monoto
   assert.ok(timeSweep.every((r) => r.found));
   assert.ok(memSweep.every((r) => r.found));
 });
+
+test('Reverse Heat (Exploit -> Explore) warms monotonically and exhibits crossover vs Cool', () => {
+  const horseshoe = buildTerrain('horseshoe-bastion');
+  const astar = getAlgorithm('astar').run(horseshoe, { allowDiagonal: true, heuristic: 'octile' });
+
+  // Monotonic rising temperature across all drivers and schedules
+  for (const driver of ['time', 'memory', 'hybrid']) {
+    for (const schedule of ['cosine', 'exponential', 'linear']) {
+      const res = runAnnealedBestFirst(horseshoe, {
+        direction: 'heat',
+        driver,
+        schedule,
+        timeBudget: 290,
+        memoryBudget: 280,
+        maxTemp: 0.5,
+      });
+      assert.ok(res.found, `Heat (${driver}/${schedule}) must solve horseshoe-bastion`);
+      assertValidPath(horseshoe, res.path, true);
+      const hist = res.trace.memoryHistory;
+      assert.ok(hist[0].temperature <= 0.01, 'starts cold near T=0');
+      for (let i = 1; i < hist.length; i++) {
+        assert.ok(
+          hist[i].temperature >= hist[i - 1].temperature - 1e-9,
+          `temperature must rise monotonically in heat mode (${driver}/${schedule})`,
+        );
+      }
+    }
+  }
+
+  // Crossover 1: on Horseshoe Bastion (B=290), Heat (Pohl/ARA*) hits exact optimal cost with less peak RAM than A*
+  const coolHorse = getAlgorithm('annealed').run(horseshoe, { driver: 'time', timeBudget: 290, minTemp: 0.0 });
+  const heatHorse = getAlgorithm('annealed-heat').run(horseshoe, { driver: 'time', timeBudget: 290, maxTemp: 0.5 });
+  assert.ok(Math.abs(heatHorse.pathCost - astar.pathCost) < 1e-4, 'Heat reaches exact optimal cost on Horseshoe');
+  assert.ok(heatHorse.peakMemory < astar.peakMemory, 'Heat beats A* peak RAM on Horseshoe');
+  assert.ok(heatHorse.pathCost < coolHorse.pathCost, 'Heat beats Cool cost on Horseshoe at B=290');
+
+  // Crossover 2: on Mire & Road (B=140), Cool dramatically beats Heat cost
+  const mire = buildTerrain('mire-and-road');
+  const coolMire = getAlgorithm('annealed').run(mire, { driver: 'time', timeBudget: 140, minTemp: 0.0 });
+  const heatMire = getAlgorithm('annealed-heat').run(mire, { driver: 'time', timeBudget: 140, maxTemp: 0.5 });
+  assert.ok(coolMire.pathCost < heatMire.pathCost * 0.5, 'Cool beats Heat decisively on Mire & Road at B=140');
+});

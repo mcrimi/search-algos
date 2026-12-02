@@ -13,64 +13,75 @@ const CLASSIC_MATCHUPS = [
   { label: 'A* vs IDA*', algoA: 'astar', algoB: 'idastar', terrain: 'forking-passes' },
   { label: 'BFS vs IDS', algoA: 'bfs', algoB: 'ids', terrain: 'branching-canyon' },
   { label: 'UCS vs Bidirectional', algoA: 'ucs', algoB: 'bidirectional', terrain: 'twin-outposts' },
-  { label: 'Annealed vs A*', algoA: 'annealed', algoB: 'astar', terrain: 'mire-and-road' },
-  { label: 'Annealed vs UCS', algoA: 'annealed', algoB: 'ucs', terrain: 'shattered-archipelago' },
+  { label: 'Cool vs Heat (Horseshoe)', algoA: 'annealed', algoB: 'annealed-heat', terrain: 'horseshoe-bastion', timeBudget: 290 },
+  { label: 'Cool vs Heat (Mire)', algoA: 'annealed', algoB: 'annealed-heat', terrain: 'mire-and-road', timeBudget: 140 },
+  { label: 'Annealed vs A*', algoA: 'annealed', algoB: 'astar', terrain: 'mire-and-road', timeBudget: 140 },
 ];
 
 const ANNEAL_PRESETS = [
   {
-    label: 'Time Cooling - Mire & Road',
+    label: 'Cool (Time) - Mire & Road',
     terrain: 'mire-and-road',
+    direction: 'cool',
     driver: 'time',
     schedule: 'cosine',
     exploreBasis: 'ucs',
     timeBudget: 140,
     memoryBudget: 210,
     minTemp: 0.0,
+    maxTemp: 0.5,
     thermalNoise: 0.0,
   },
   {
-    label: 'RAM Pressure - Archipelago',
+    label: 'Cool (RAM) - Archipelago',
     terrain: 'shattered-archipelago',
+    direction: 'cool',
     driver: 'memory',
     schedule: 'cosine',
     exploreBasis: 'ucs',
     timeBudget: 160,
     memoryBudget: 210,
     minTemp: 0.0,
+    maxTemp: 0.5,
     thermalNoise: 0.0,
   },
   {
-    label: 'Escape U-Trap - Horseshoe',
+    label: 'Heat (Pohl/ARA*) - Horseshoe',
     terrain: 'horseshoe-bastion',
-    driver: 'memory',
+    direction: 'heat',
+    driver: 'time',
     schedule: 'cosine',
     exploreBasis: 'ucs',
-    timeBudget: 260,
-    memoryBudget: 300,
+    timeBudget: 290,
+    memoryBudget: 280,
     minTemp: 0.0,
+    maxTemp: 0.5,
     thermalNoise: 0.0,
   },
   {
     label: 'Boltzmann SA - Alpine Pass',
     terrain: 'mountain-pass',
+    direction: 'cool',
     driver: 'time',
     schedule: 'exponential',
     exploreBasis: 'ucs',
-    timeBudget: 180,
+    timeBudget: 140,
     memoryBudget: 240,
     minTemp: 0.0,
+    maxTemp: 0.5,
     thermalNoise: 1.0,
   },
   {
     label: 'Hybrid Cap - Procedural',
     terrain: 'procedural-frontier',
+    direction: 'cool',
     driver: 'hybrid',
     schedule: 'cosine',
     exploreBasis: 'ucs',
     timeBudget: 160,
     memoryBudget: 200,
     minTemp: 0.0,
+    maxTemp: 0.5,
     thermalNoise: 0.3,
   },
 ];
@@ -100,12 +111,14 @@ const state = {
   loopGuardManual: false,
 
   // Annealing Lab parameters
+  annealDirection: 'cool',    // 'cool' (Explore -> Exploit) | 'heat' (Exploit -> Explore)
   annealDriver: 'time',       // 'time' | 'memory' | 'hybrid'
   annealSchedule: 'cosine',   // 'cosine' | 'exponential' | 'linear'
   annealBasis: 'ucs',         // 'ucs' | 'bfs'
   annealTimeBudget: 140,
   annealMemoryBudget: 210,
   annealMinTemp: 0.0,
+  annealMaxTemp: 0.5,
   annealNoise: 0.0,
   annealNoiseSeed: 42,
   activeAnnealPreset: 0,
@@ -243,6 +256,7 @@ const el = {
   annealTimeVal: document.getElementById('anneal-time-val'),
   annealMemSlider: document.getElementById('anneal-mem-slider'),
   annealMemVal: document.getElementById('anneal-mem-val'),
+  annealBoundLabel: document.getElementById('anneal-bound-label'),
   annealMinTempSlider: document.getElementById('anneal-mintemp-slider'),
   annealMinTempVal: document.getElementById('anneal-mintemp-val'),
   annealNoiseSlider: document.getElementById('anneal-noise-slider'),
@@ -250,6 +264,8 @@ const el = {
   btnRerollNoise: document.getElementById('btn-reroll-noise'),
   annealBenchBody: document.getElementById('anneal-bench-body'),
   sweepChart: document.getElementById('sweep-chart'),
+  sweepActiveLabel: document.getElementById('sweep-active-label'),
+  sweepRevLabel: document.getElementById('sweep-rev-label'),
   sweepResLabel: document.getElementById('sweep-res-label'),
 
   // Guide
@@ -410,6 +426,9 @@ function syncControlsUI() {
   });
 
   // Annealing parameter controls
+  document.querySelectorAll('#anneal-dir-group .seg-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.dir === state.annealDirection);
+  });
   document.querySelectorAll('#anneal-driver-group .seg-btn').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.driver === state.annealDriver);
   });
@@ -426,8 +445,21 @@ function syncControlsUI() {
   el.annealTimeVal.textContent = String(state.annealTimeBudget);
   el.annealMemSlider.value = String(state.annealMemoryBudget);
   el.annealMemVal.textContent = String(state.annealMemoryBudget);
-  el.annealMinTempSlider.value = String(state.annealMinTemp);
-  el.annealMinTempVal.textContent = state.annealMinTemp.toFixed(2);
+
+  if (state.annealDirection === 'heat') {
+    el.annealBoundLabel.textContent = 'Target Ceiling (0.5 = A*, 1.0 = UCS)';
+    el.annealMinTempSlider.min = '0.5';
+    el.annealMinTempSlider.max = '1.0';
+    el.annealMinTempSlider.value = String(state.annealMaxTemp);
+    el.annealMinTempVal.textContent = state.annealMaxTemp.toFixed(2);
+  } else {
+    el.annealBoundLabel.textContent = 'Target Floor (0.0 = Greedy, 0.5 = A*)';
+    el.annealMinTempSlider.min = '0';
+    el.annealMinTempSlider.max = '0.5';
+    el.annealMinTempSlider.value = String(state.annealMinTemp);
+    el.annealMinTempVal.textContent = state.annealMinTemp.toFixed(2);
+  }
+
   el.annealNoiseSlider.value = String(state.annealNoise);
   el.annealNoiseVal.textContent = state.annealNoise.toFixed(1);
   el.btnRerollNoise.classList.toggle('is-hidden', state.annealNoise <= 0);
@@ -517,13 +549,14 @@ function runSingleAlgo(algoId) {
     weight: state.weight,
     depthLimit: state.depthLimit,
     loopGuard: state.loopGuard,
-    // Annealing parameters (used when algoId === 'annealed')
+    // Annealing parameters (used when algoId === 'annealed' or 'annealed-heat')
     driver: state.annealDriver,
     schedule: state.annealSchedule,
     exploreBasis: state.annealBasis,
     timeBudget: state.annealTimeBudget,
     memoryBudget: state.annealMemoryBudget,
     minTemp: state.annealMinTemp,
+    maxTemp: state.annealMaxTemp,
     thermalNoise: state.annealNoise,
     noiseSeed: state.annealNoiseSeed,
   });
@@ -532,26 +565,36 @@ function runSingleAlgo(algoId) {
 function updateAnnealAnalytics() {
   if (state.mode !== 'anneal' || !state.grid || !state.resultA) return;
 
-  // 1. Live Best-First Family Comparison Table
+  // 1. Live Best-First Family Comparison Table (shows BOTH Cool & Heat side-by-side!)
   const optCost = state.baseline && state.baseline.found ? state.baseline.cost : Infinity;
   const bfs = runSingleAlgo('bfs');
   const ucs = runSingleAlgo('ucs');
   const astar = runSingleAlgo('astar');
   const greedy = runSingleAlgo('greedy');
-  const ann = state.resultA;
+  const coolRes = state.annealDirection === 'cool' ? state.resultA : runSingleAlgo('annealed');
+  const heatRes = state.annealDirection === 'heat' ? state.resultA : runSingleAlgo('annealed-heat');
 
   const rows = [
-    { name: 'BFS (hop)', res: bfs, isAnn: false },
-    { name: 'UCS (T=1)', res: ucs, isAnn: false },
-    { name: 'A* (T=0.5)', res: astar, isAnn: false },
-    { name: 'Annealed', res: ann, isAnn: true },
-    { name: 'Greedy (T=0)', res: greedy, isAnn: false },
+    { name: 'BFS (hop)', res: bfs, rowClass: '' },
+    { name: 'UCS (T=1)', res: ucs, rowClass: '' },
+    { name: 'A* (T=0.5)', res: astar, rowClass: '' },
+    {
+      name: `Cool (1->${state.annealMinTemp.toFixed(1)})`,
+      res: coolRes,
+      rowClass: state.annealDirection === 'cool' ? 'is-annealed' : 'is-annealed-alt',
+    },
+    {
+      name: `Heat (0->${state.annealMaxTemp.toFixed(1)})`,
+      res: heatRes,
+      rowClass: state.annealDirection === 'heat' ? 'is-annealed' : 'is-annealed-alt',
+    },
+    { name: 'Greedy (T=0)', res: greedy, rowClass: '' },
   ];
 
   el.annealBenchBody.innerHTML = '';
   for (const row of rows) {
     const tr = document.createElement('tr');
-    if (row.isAnn) tr.className = 'is-annealed';
+    if (row.rowClass) tr.className = row.rowClass;
     const costStr = row.res.found ? row.res.pathCost.toFixed(1) : 'None';
     let vsStr = '-';
     let vsClass = '';
@@ -576,32 +619,45 @@ function updateAnnealAnalytics() {
     el.annealBenchBody.appendChild(tr);
   }
 
-  // 2. Interactive Budget Sweep Pareto Chart
+  // 2. Interactive Dual-Direction Budget Sweep Pareto Chart
   const sweepDriver = state.annealDriver === 'memory' ? 'memory' : 'time';
+  const activeDir = state.annealDirection;
+  const revDir = activeDir === 'cool' ? 'heat' : 'cool';
+  el.sweepActiveLabel.textContent = activeDir === 'cool' ? 'Cool' : 'Heat';
+  el.sweepRevLabel.textContent = revDir === 'cool' ? 'Cool' : 'Heat';
   el.sweepResLabel.textContent = sweepDriver === 'memory' ? 'RAM' : 'Exp';
-  const sweepRows = runBudgetSweep(state.grid, {
+
+  const sharedSweepOpts = {
     allowDiagonal: state.allowDiagonal,
     heuristic: state.heuristic,
     driver: sweepDriver,
     schedule: state.annealSchedule,
     exploreBasis: state.annealBasis,
     minTemp: state.annealMinTemp,
+    maxTemp: state.annealMaxTemp,
     thermalNoise: state.annealNoise,
     noiseSeed: state.annealNoiseSeed,
-  });
+  };
+
+  const sweepRows = runBudgetSweep(state.grid, { ...sharedSweepOpts, direction: activeDir });
+  const compareRows = runBudgetSweep(state.grid, { ...sharedSweepOpts, direction: revDir });
 
   const selectedBudget = sweepDriver === 'memory' ? state.annealMemoryBudget : state.annealTimeBudget;
   state.sweepHitPoints = renderSweepChart(el.sweepChart, sweepRows, {
     optimalCost: optCost,
     selectedBudget,
     driver: sweepDriver,
+    compareRows,
   });
 }
 
 function recomputeSearches({ autoPlay = false, keepStep = false } = {}) {
   state.baseline = computeOptimalBaseline(state.grid, state.allowDiagonal);
 
-  const primaryAlgo = state.mode === 'anneal' ? 'annealed' : state.algoA;
+  const primaryAlgo =
+    state.mode === 'anneal'
+      ? (state.annealDirection === 'heat' ? 'annealed-heat' : 'annealed')
+      : state.algoA;
   state.resultA = runSingleAlgo(primaryAlgo);
   state.replayerA = new TraceReplayer(state.resultA.trace);
 
@@ -950,6 +1006,10 @@ function applyMatchup(index) {
   if (!m) return;
   state.algoA = m.algoA;
   state.algoB = m.algoB;
+  if (m.timeBudget) {
+    state.annealDriver = 'time';
+    state.annealTimeBudget = m.timeBudget;
+  }
   state.loopGuardManual = false;
 
   document.querySelectorAll('#matchup-pills .matchup-pill').forEach((btn) => {
@@ -963,12 +1023,14 @@ function applyAnnealPreset(index) {
   const p = ANNEAL_PRESETS[index];
   if (!p) return;
   state.activeAnnealPreset = index;
+  state.annealDirection = p.direction || 'cool';
   state.annealDriver = p.driver;
   state.annealSchedule = p.schedule;
   state.annealBasis = p.exploreBasis;
   state.annealTimeBudget = p.timeBudget;
   state.annealMemoryBudget = p.memoryBudget;
   state.annealMinTemp = p.minTemp;
+  state.annealMaxTemp = p.maxTemp ?? 0.5;
   state.annealNoise = p.thermalNoise;
   state.loopGuardManual = false;
 
@@ -982,7 +1044,7 @@ function setMode(nextMode) {
   }
   state.mode = nextMode;
 
-  if (nextMode === 'single' && state.algoA === 'annealed') {
+  if (nextMode === 'single' && (state.algoA === 'annealed' || state.algoA === 'annealed-heat')) {
     state.algoA = state.savedSingleAlgo || 'astar';
   }
 
@@ -1153,6 +1215,14 @@ function bindEvents() {
   });
 
   // Annealing Lab controls
+  document.querySelectorAll('#anneal-dir-group .seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.annealDirection = btn.dataset.dir;
+      state.activeAnnealPreset = -1;
+      recomputeSearches({ autoPlay: true });
+    });
+  });
+
   document.querySelectorAll('#anneal-driver-group .seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.annealDriver = btn.dataset.driver;
@@ -1192,9 +1262,14 @@ function bindEvents() {
   });
 
   el.annealMinTempSlider.addEventListener('input', (e) => {
-    state.annealMinTemp = Number(e.target.value);
+    const val = Number(e.target.value);
+    if (state.annealDirection === 'heat') {
+      state.annealMaxTemp = val;
+    } else {
+      state.annealMinTemp = val;
+    }
     state.activeAnnealPreset = -1;
-    el.annealMinTempVal.textContent = state.annealMinTemp.toFixed(2);
+    el.annealMinTempVal.textContent = val.toFixed(2);
     recomputeSearches({ autoPlay: true });
   });
 

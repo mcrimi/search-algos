@@ -252,10 +252,10 @@
           <section class="panel-card anneal-sweep-card" id="anneal-sweep-card">
             <div class="card-header">
               <h2>Budget Sweep Curve</h2>
-              <span class="sweep-legend"><i class="leg-line leg-cost"></i>Cost <i class="leg-line leg-res"></i><span id="sweep-res-label">Exp</span></span>
+              <span class="sweep-legend"><i class="leg-line leg-cost"></i><span id="sweep-active-label">Cool</span> <i class="leg-line leg-rev"></i><span id="sweep-rev-label">Heat</span> <i class="leg-line leg-res"></i><span id="sweep-res-label">Exp</span></span>
             </div>
             <canvas id="sweep-chart" class="sweep-canvas" aria-label="Interactive budget sweep Pareto chart"></canvas>
-            <p class="compat-note">Click any point on the curve to jump straight to that budget and watch the phase transition.</p>
+            <p class="compat-note">Gold = active schedule cost, dashed violet = opposite direction cost. Click any point to snap to that budget.</p>
           </section>
         </div>
       </section>
@@ -433,6 +433,14 @@
 
           <div class="anneal-grid">
             <div class="anneal-row">
+              <span class="anneal-label">Direction</span>
+              <div class="segmented-mini" id="anneal-dir-group" role="group" aria-label="Annealing direction">
+                <button type="button" class="seg-btn is-active" data-dir="cool" title="Deadline / SA: Explore (T=1) -> Exploit (T=0)">Cool (1->0)</button>
+                <button type="button" class="seg-btn" data-dir="heat" title="Pohl / ARA*: Exploit (T=0) -> Explore (A*/UCS)">Heat (0->A*)</button>
+              </div>
+            </div>
+
+            <div class="anneal-row">
               <span class="anneal-label">Cooling Driver</span>
               <div class="segmented-mini" id="anneal-driver-group" role="group" aria-label="Cooling driver">
                 <button type="button" class="seg-btn is-active" data-driver="time">Time</button>
@@ -474,9 +482,9 @@
               <input type="range" id="anneal-mem-slider" min="30" max="520" step="5" value="210">
             </label>
 
-            <label class="anneal-slider">
+            <label class="anneal-slider" id="anneal-mintemp-wrap">
               <div class="anneal-slider-head">
-                <span>Min Temp Floor (0 = Greedy, 0.5 = A*)</span>
+                <span id="anneal-bound-label">Min Temp Floor (0 = Greedy, 0.5 = A*)</span>
                 <strong class="mono" id="anneal-mintemp-val">0.00</strong>
               </div>
               <input type="range" id="anneal-mintemp-slider" min="0" max="0.5" step="0.05" value="0">
